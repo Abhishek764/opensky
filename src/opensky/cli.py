@@ -151,12 +151,19 @@ def _cmd_doctor(args) -> int:
     return 0 if ok else 1
 
 
+def _cmd_engine(_args) -> int:
+    from opensky.engine import serve
+
+    return serve()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="opensky", description="Tell your computer what to do.")
     parser.add_argument("--version", action="version", version=f"opensky {__version__}")
     sub = parser.add_subparsers(dest="command")
 
     sub.add_parser("ui", help="launch the desktop app (default)")
+    sub.add_parser("engine", help="serve the desktop shell over stdin/stdout (JSON lines)")
 
     p_run = sub.add_parser("run", help="run one task from the terminal")
     p_run.add_argument("task", nargs="+")
@@ -171,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     p_doc.add_argument("--ping", action="store_true", help="also send a tiny request to the model")
 
     args = parser.parse_args(argv)
-    handlers = {"run": _cmd_run, "init": _cmd_init, "doctor": _cmd_doctor}
+    handlers = {"run": _cmd_run, "init": _cmd_init, "doctor": _cmd_doctor, "engine": _cmd_engine}
     try:
         return handlers.get(args.command, _cmd_ui)(args)
     except ValueError as e:  # configuration problems
