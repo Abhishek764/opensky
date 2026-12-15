@@ -112,14 +112,14 @@ Set `OPENSKY_PYTHON` to use a different Python. OpenSky's windows are hidden
 from screenshots; set `OPENSKY_SHOW_IN_CAPTURE=1` when you want to capture them.
 
 The desktop app is driven by voice alone, and it is always listening: there is
-nothing to type. Start a sentence with "Sky" ("Sky, open my downloads"), or
-press the shortcut first, and OpenSky acts on it as soon as you pause. While it
+nothing to type. Say what you want ("open my downloads") and OpenSky acts on it
+as soon as you pause. While it
 works, anything you say changes the task under way, so it can start on the
 first step while you are still explaining the rest. When it asks before a risky
 step, say "yes" or "no" ("no, send it to Alex" works too). The mic button turns
-the microphone off and on. Speech that doesn't start with "Sky" is ignored, so
-talk in the room doesn't turn into clicks; turn that off in Settings to have
-every sentence acted on. OpenSky keeps running in the tray until you say "Quit OpenSky" (or
+the microphone off and on. In a room where other people talk, turn on *Only
+start a task when I say "Sky" first* in Settings, and OpenSky then ignores
+sentences that don't start with "Sky" ("Sky, open my downloads"). OpenSky keeps running in the tray until you say "Quit OpenSky" (or
 "Sky, quit") or choose **Quit OpenSky** in the tray menu. If the microphone
 is unplugged, the PC sleeps, or no microphone is free at start-up, OpenSky keeps
 trying and starts listening again by itself; it stays off only when you mute it. If the bar or the pointer overlay crashes, or is closed with Alt+F4, it
@@ -214,7 +214,7 @@ API keys are never written to this file; keep them in environment variables.
 | `confirm_all_actions` | `false` | Review every action, not only sensitive ones. |
 | `mouse_interrupt` | `true` | Pause while you use the mouse or keyboard, then carry on. |
 | `grab_selection` | `true` | Read your selected text when summoned. |
-| `wake_word` | `true` | Desktop app: with no task running, act only on sentences that start with "Sky". |
+| `wake_word` | `false` | Desktop app: with no task running, act only on sentences that start with "Sky". |
 | `instructions` | `""` | Your own rules for every task, such as "answer in Hindi". |
 | `max_steps` | `30` | Model turns per task. |
 | `screenshot_max_width` | `1280` | Screenshots are scaled to this width. |

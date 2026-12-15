@@ -53,7 +53,7 @@ class Config:
     confirm_all_actions: bool = False
     mouse_interrupt: bool = True
     grab_selection: bool = True
-    wake_word: bool = True  # with no task running, act only on sentences that start with "Sky"
+    wake_word: bool = False  # True: with no task running, act only on sentences that start with "Sky"
     instructions: str = ""  # the user's own rules, added to every task
 
     stt_model: str = "whisper-1"
