@@ -9,6 +9,7 @@ Needs the optional extra: pip install "opensky[voice]".
 from __future__ import annotations
 
 import io
+import logging
 import os
 import threading
 import time
@@ -80,6 +81,7 @@ class Recorder:
         self._stream = None
         self._lock = threading.Lock()
         self.version = 0  # goes up whenever the speaker goes on after a pause
+        self.heard_at = 0.0  # when sound last came in from the microphone
 
     @property
     def recording(self) -> bool:
@@ -106,11 +108,13 @@ class Recorder:
         self._detector = SilenceDetector()
         self._on_level, self._on_done, self._on_pause = on_level, on_done, on_pause
         self._continuous, self._started, self._fired = continuous, now, False
+        self.heard_at = now
 
     def _chunk(self, indata, now: float) -> None:
         """One block of sound from the microphone; never blocks, since it runs on the audio thread."""
         import numpy as np
 
+        self.heard_at = now
         with self._lock:
             self._chunks.append(indata.copy())
         level = float(np.sqrt(np.mean((indata.astype(np.float32) / 32768.0) ** 2)))
@@ -132,6 +136,18 @@ class Recorder:
         self._fired = True
         if self._on_done is not None:
             _later(self._on_done)
+
+    def refresh(self) -> None:
+        """Forget the list of microphones read at start-up, so one plugged in since is found."""
+        if self._stream is not None:
+            return
+        import sounddevice as sd
+
+        try:
+            sd._terminate()
+            sd._initialize()
+        except Exception:
+            logging.getLogger(__name__).warning("could not refresh the microphone list", exc_info=True)
 
     def _peek(self) -> bytes:
         import numpy as np

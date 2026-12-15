@@ -87,6 +87,7 @@ def _speed(value, default: float) -> float:
 
 
 MAX_INSTRUCTIONS = 4000
+MIC_STALL_SECONDS = 3.0  # an open microphone sends sound 20 times a second; this long without any, it is gone
 AWAKE_SECONDS = 10  # after "Sky" alone, or the shortcut, the next sentence needs no wake word
 WAKE = re.compile(r"^\s*(?:(?:hey|hi|ok|okay)[\s,]+)?(?:open\s*sky|sky|skye|skai|skies)\b[\s,.!?:;-]*(.*)$", re.I | re.S)
 YES = re.compile(r"^\s*(?:yes|yeah|yep|yup|allow|do it|go ahead|sure|okay|ok|confirm|approve)\b", re.I)
@@ -147,6 +148,8 @@ class Engine:
     recording: bool = False
     awake_until: float = 0.0  # until then a sentence needs no wake word
     asking: bool = False  # a review is waiting for Allow or Deny
+    muted: bool = False  # the user turned the microphone off: keep it off
+    mic_error: str | None = None  # why the microphone last failed to open, reported once
     early: tuple[int, Future] | None = None  # a transcript started at the speaker's last pause, and its version
     agent: Any = None
     running: bool = False
@@ -304,6 +307,7 @@ class Engine:
 
     def listen(self) -> None:
         """Open the microphone for good: every sentence is heard until the user mutes it."""
+        self.muted = False
         if self.recording:
             return
         if self.recorder is None or self.transcribe is None:
@@ -314,13 +318,30 @@ class Engine:
         try:
             self.recorder.start(on_level=lambda level: self.emit({"type": "level", "value": round(level, 3)}),
                                 on_done=self._sentence_done, continuous=True, on_pause=self._paused)
-        except Exception as e:  # no microphone, or it is in use
+        except Exception as e:  # no microphone, or it is in use: check_microphone tries again
             self.recording = False
             self.emit({"type": "recording", "on": False})
-            self.emit({"type": "error", "text": f"Could not open the microphone: {e}"})
+            if str(e) != self.mic_error:
+                self.emit({"type": "error", "text": f"Could not open the microphone: {e}"})
+            self.mic_error = str(e)
+            return
+        self.mic_error = None
+
+    def check_microphone(self, now: float) -> None:
+        """Keep always-on listening alive: reopen the microphone after it was unplugged, the PC slept, or it failed to open."""
+        if self.muted or self.recorder is None or self.transcribe is None:
+            return
+        if self.recording:
+            if now - self.recorder.heard_at < MIC_STALL_SECONDS:
+                return
+            log.warning("no sound from the microphone for %.0f s; opening it again", now - self.recorder.heard_at)
+            self._end_listening()
+        self.recorder.refresh()  # find microphones plugged in since
+        self.listen()
 
     def voice_stop(self, msg: dict) -> None:
         """Stop listening; transcribe and run the last words, unless the user cancelled."""
+        self.muted = True
         if not self.recording:
             return
         self.recording = False
@@ -396,6 +417,7 @@ class Engine:
     def quit(self) -> None:
         """The user said to close OpenSky: stop work, close the microphone, and tell the app to quit."""
         self.stop({"why": "Closing"})
+        self.muted = True
         self._end_listening()
         self.emit({"type": "quit"})
 
@@ -614,6 +636,13 @@ def serve() -> int:
     monitor.start()
     emit({"type": "ready", **engine.hello({})})
     engine.listen()  # always on: OpenSky is driven by voice
+
+    def watch_microphone() -> None:
+        while True:
+            time.sleep(2)
+            engine.check_microphone(time.monotonic())
+
+    threading.Thread(target=watch_microphone, daemon=True).start()
     engine.prewarm()
     for line in sys.stdin:
         if line.strip():

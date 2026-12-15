@@ -120,7 +120,9 @@ step, say "yes" or "no" ("no, send it to Alex" works too). The mic button turns
 the microphone off and on. Speech that doesn't start with "Sky" is ignored, so
 talk in the room doesn't turn into clicks; turn that off in Settings to have
 every sentence acted on. OpenSky keeps running in the tray until you say "Quit OpenSky" (or
-"Sky, quit") or choose **Quit OpenSky** in the tray menu.
+"Sky, quit") or choose **Quit OpenSky** in the tray menu. If the microphone
+is unplugged, the PC sleeps, or no microphone is free at start-up, OpenSky keeps
+trying and starts listening again by itself; it stays off only when you mute it.
 
 Everyday commands skip the model and happen at once: "make it bigger", "zoom
 out", "scroll down", "go back", "new tab", "close the tab", "copy", "paste",

@@ -188,11 +188,20 @@ class FakeRecorder:
         self.on_done = self.on_pause = None
         self.open = False
         self.version = 0
+        self.heard_at = 0.0  # when sound last came in
+        self.starts = self.refreshed = 0
+        self.broken = False  # no microphone to open
 
     def start(self, on_level, on_done, continuous=False, on_pause=None):
+        self.starts += 1
+        if self.broken:
+            raise OSError("no input device")
         on_level(0.05)
         self.on_done, self.on_pause = on_done, on_pause
         self.open = True
+
+    def refresh(self):
+        self.refreshed += 1
 
     def take(self):
         return b"wav"
@@ -367,6 +376,42 @@ def test_saying_quit_opensky_closes_the_app(said):
 @pytest.mark.parametrize("said", ["quit", "close the window", "Sky, close the tab"])
 def test_other_closing_words_are_not_a_quit(said):
     assert not QUIT.match(said)
+
+
+def test_a_microphone_that_stops_sending_sound_is_opened_again():
+    shell = always_on()
+    recorder = with_voice(shell)
+    shell.engine.listen()
+    recorder.heard_at = 100.0
+    shell.engine.check_microphone(now=101.0)  # sound came in a moment ago
+    assert recorder.starts == 1
+    shell.engine.check_microphone(now=110.0)  # unplugged, or the PC slept
+    assert recorder.starts == 2 and recorder.open and recorder.refreshed == 1
+
+
+def test_a_microphone_that_failed_to_open_is_tried_again_and_reported_once():
+    shell = always_on()
+    recorder = with_voice(shell)
+    recorder.broken = True
+    shell.engine.listen()
+    shell.engine.check_microphone(now=10.0)
+    recorder.broken = False  # plugged back in
+    shell.engine.check_microphone(now=20.0)
+    assert recorder.open
+    shell.next("error")
+    errors = [e for e in iter(lambda: shell.events.get_nowait() if not shell.events.empty() else None, None)
+              if e["type"] == "error"]
+    assert errors == []  # one error for the whole outage, not one every check
+
+
+def test_a_muted_microphone_stays_muted():
+    shell = always_on()
+    recorder = with_voice(shell)
+    shell.engine.listen()
+    shell.send(type="voice.stop", cancel=True)
+    shell.next("recording")
+    shell.engine.check_microphone(now=1000.0)
+    assert recorder.starts == 1 and not recorder.open
 
 
 def test_silence_never_ends_always_on_listening():
