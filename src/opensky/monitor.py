@@ -78,11 +78,13 @@ class InputMonitor:
     @contextmanager
     def paused(self) -> Iterator[None]:
         """Look away while the user answers a review, then watch again: the task goes on after a Deny too."""
+        was_armed = self.armed
         self.disarm()
         try:
             yield
         finally:
-            self.arm()
+            if was_armed:
+                self.arm()
 
     def _is_user(self, injected: bool) -> bool:
         """Input from a person while a task runs; OpenSky's own clicks and keys are injected."""
