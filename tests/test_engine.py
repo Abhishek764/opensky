@@ -161,7 +161,7 @@ def test_no_model_configured_says_so_instead_of_running():
 def test_switching_provider_closes_the_old_client_and_warms_the_new_one(no_keychain):
     shell = Shell()
     warmed, closed = [], []
-    shell.client.warm = lambda: warmed.append(True)
+    shell.client.warm = lambda *ahead: warmed.append(True)
     shell.client.close = lambda: closed.append(True)
     shell.engine.prewarm()
     shell.send(type="settings.save", id=1, provider="gemini", api_key="AIza")

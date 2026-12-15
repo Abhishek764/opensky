@@ -119,7 +119,16 @@ first step while you are still explaining the rest. When it asks before a risky
 step, say "yes" or "no" ("no, send it to Alex" works too). The mic button turns
 the microphone off and on. Speech that doesn't start with "Sky" is ignored, so
 talk in the room doesn't turn into clicks; turn that off in Settings to have
-every sentence acted on. Speech is turned into text on your PC with Whisper
+every sentence acted on.
+
+Everyday commands skip the model and happen at once: "make it bigger", "zoom
+out", "scroll down", "go back", "new tab", "close the tab", "copy", "paste",
+"undo", "save", "press enter", "volume up", "show the desktop", "minimize", and
+"write ..." or "type ..." to type words where the cursor is ("write who are
+you"). "Open Chrome" and other apps work the same way. Anything else goes to
+the model, which takes about 4 to 5 seconds a step on the ChatGPT plan; that is
+the service's own response time (measured: the same with a smaller screenshot
+or with GPT-5.6 Luna). Speech is turned into text on your PC with Whisper
 (`tiny.en`), no key needed: about 0.8 s for a three-second sentence on a laptop
 CPU. Turn off *Start listening when the bar opens* in Settings to type instead.
 "Open Chrome" and similar commands skip the model and open the app you named

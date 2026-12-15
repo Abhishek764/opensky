@@ -101,17 +101,22 @@ function createBar(): void {
   });
 }
 
+const BAR_LINGER_MS = 12_000; // an idle or finished bar steps aside on its own
+let hideTimer: NodeJS.Timeout | undefined;
+
+// OpenSky is driven by voice, so the bar never takes focus: keys go on reaching the user's app.
 function showBar(label = ''): void {
   if (!bar) return;
   bar.webContents.send(CHANNELS.event, { type: 'summon', label });
-  bar.show();
+  bar.showInactive();
   bar.moveTop();
-  bar.focus();
 }
 
 function layoutBar(mode: BarMode, height: number): void {
   if (!bar) return;
   barMode = mode;
+  clearTimeout(hideTimer);
+  if (mode === 'idle' || mode === 'done') hideTimer = setTimeout(() => bar?.hide(), BAR_LINGER_MS);
   const area = screen.getPrimaryDisplay().workArea;
   if (mode === 'working') {
     // A small pill at the bottom: the user can stop the task or change it from here.

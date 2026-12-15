@@ -92,3 +92,13 @@ def test_only_screenshots_are_attached_never_links(url):
     message = {"role": "user", "content": [{"type": "text", "text": "look"}, {"type": "image_url", "image_url": {"url": url}}]}
     client.chat.completions.create(model=None, messages=[{"role": "system", "content": "s"}, message], tools=[])
     assert [p["type"] for p in server.turns[0]["input"]] == ["text"]
+
+
+def test_the_conversation_can_start_before_the_first_task():
+    server = FakeServer([json.dumps({"say": "Hi.", "calls": []})])
+    agent, _ = make([server])
+    agent.client.warm(agent.model, agent.messages, agent.toolbox.schemas())
+    assert len(server.threads) == 1  # started while idle
+    assert agent.run("hello") == "Hi."
+    assert len(server.threads) == 1  # the first task did not wait for another
+    assert "hello" in texts(server.turns[0])

@@ -19,7 +19,7 @@ SPEECH_LEVEL = 0.02  # RMS of a chunk, 0..1: never call anything quieter speech
 QUIET_LEVEL = 0.012
 SPEECH_OVER_NOISE = 2.5  # speech is this many times louder than the room
 QUIET_OVER_NOISE = 1.6  # and quiet is anything this close to the room's own noise
-QUIET_SECONDS = 0.8  # this much quiet after speech ends the sentence
+QUIET_SECONDS = 0.7  # this much quiet after speech ends the sentence
 MAX_SECONDS = 20.0
 LOCAL_MODEL = "tiny.en"
 

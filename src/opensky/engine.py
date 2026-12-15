@@ -224,7 +224,9 @@ class Engine:
             self.agent = self.make_agent(self)
         warm = getattr(getattr(self.agent, "client", None), "warm", None)
         if warm is not None:
-            threading.Thread(target=_quietly, args=(warm,), daemon=True).start()
+            agent = self.agent
+            ahead = lambda: warm(agent.model, agent.messages, agent.toolbox.schemas())  # noqa: E731
+            threading.Thread(target=_quietly, args=(ahead,), daemon=True).start()
 
     def list_models(self, msg: dict) -> list[str]:
         from opensky.llm import list_models
@@ -515,18 +517,28 @@ def serve() -> int:
     engine = Engine(cfg, emit, make_agent)
 
     def quick(text: str) -> str | None:
+        """Open an app, or run an everyday command, at once and without the model."""
+        from opensky import commands
         from opensky.apps import quick_open
 
         hit = quick_open(text)
-        if hit is None:
+        if hit is not None:
+            name, program = hit
+            emit({"type": "tool", "text": f"open({name})"})
+            try:
+                executor.open(program)
+            except Exception as e:
+                return f"Could not open {name}: {e}"
+            return f"Opened {name}."
+        command = None if engine.cfg.confirm_all_actions else commands.parse(text)
+        if command is None:
             return None
-        name, program = hit
-        emit({"type": "tool", "text": f"open({name})"})
+        emit({"type": "tool", "text": command.done})
         try:
-            executor.open(program)
+            commands.run(command, executor)
         except Exception as e:
-            return f"Could not open {name}: {e}"
-        return f"Opened {name}."
+            return f"Could not do that: {e}"
+        return command.done
 
     engine.quick = quick
     _wire_voice(engine)
