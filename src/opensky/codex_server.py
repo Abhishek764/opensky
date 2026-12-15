@@ -11,6 +11,7 @@ import json
 import queue
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 from dataclasses import dataclass, field
@@ -113,7 +114,12 @@ class AppServer:
                 return reply
 
     def close(self) -> None:
-        if self.proc.poll() is None:
+        if self.proc.poll() is not None:
+            return
+        if sys.platform == "win32":  # `codex` is a .cmd shim: kill() alone would leave node and codex.exe running
+            subprocess.run(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], capture_output=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        else:
             self.proc.kill()
 
 
