@@ -24,9 +24,10 @@ from typing import Any, Callable
 REPLY_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["say", "calls"],
+    "required": ["say", "calls", "done"],
     "properties": {
         "say": {"type": "string"},
+        "done": {"type": "boolean"},
         "calls": {
             "type": "array",
             "items": {
@@ -46,8 +47,11 @@ real screen, then shows you a new screenshot. Listing a call IS clicking, typing
 cannot interact with the screen.
 
 Reply with ONLY one JSON object, no prose and no code fence:
-{"say": "<text for the user>", "calls": [{"name": "<action name>", "arguments_json": "<the action's arguments as a JSON object, encoded as a string>"}]}
+{"say": "<text for the user>", "calls": [{"name": "<action name>", "arguments_json": "<the action's arguments as a JSON object, encoded as a string>"}], "done": <true or false>}
 - To act, list one or more calls from the actions above. They run in order.
+- Be fast: when these calls will finish the task (open an app, press a shortcut, type the text asked for), set
+  "done" to true and put what you did in "say". OpenSky runs them and stops without showing you the screen
+  again. Set "done" to false when you need to see the result before the next step.
 - When the task is finished, or you need the user, put your answer in "say" and leave "calls" empty.
 - Do not run shell commands or read files. Only the listed actions touch the computer."""
 
@@ -198,7 +202,7 @@ def parse_reply(text: str) -> SimpleNamespace:
             args = json.dumps(args)
         calls.append(SimpleNamespace(id=f"call_{uuid.uuid4().hex[:12]}", type="function",
                                      function=SimpleNamespace(name=c.get("name", ""), arguments=args)))
-    return SimpleNamespace(content=str(data.get("say") or ""), tool_calls=calls)
+    return SimpleNamespace(content=str(data.get("say") or ""), tool_calls=calls, done=data.get("done") is True)
 
 
 def _first_json_object(text: str) -> dict | None:

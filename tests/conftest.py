@@ -58,8 +58,8 @@ def tool_call(id, name, arguments):
     return SimpleNamespace(id=id, type="function", function=SimpleNamespace(name=name, arguments=arguments))
 
 
-def reply(content=None, calls=None):
-    msg = SimpleNamespace(content=content, tool_calls=calls)
+def reply(content=None, calls=None, done=False):
+    msg = SimpleNamespace(content=content, tool_calls=calls, done=done)
     return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
 
 

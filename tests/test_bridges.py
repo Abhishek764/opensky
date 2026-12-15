@@ -4,7 +4,7 @@ from pathlib import Path
 from conftest import make_shot
 
 from opensky.agent import Agent
-from opensky.bridges import BACKENDS, CliClient
+from opensky.bridges import BACKENDS, CliClient, parse_reply
 from opensky.config import Config
 from opensky.llm import make_client
 from opensky.tools import ToolBox
@@ -62,6 +62,12 @@ def test_json_wrapped_in_prose_or_fences(executor):
     answer, _ = run_agent("opencode", [fenced, "All done, no JSON here."], executor)
     assert executor.calls == [("press", ("ctrl", "n"))]
     assert answer == "All done, no JSON here."
+
+
+def test_a_reply_can_say_its_actions_finish_the_task():
+    finished = parse_reply('{"say": "Opened it.", "calls": [{"name": "click", "arguments_json": "{}"}], "done": true}')
+    assert finished.done is True
+    assert parse_reply('{"say": "Looking.", "calls": []}').done is False  # older replies without the field
 
 
 def test_subscription_provider_needs_no_key_or_model():

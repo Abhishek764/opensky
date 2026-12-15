@@ -86,6 +86,26 @@ def test_bad_arguments_reported_to_model(executor):
     assert tool_msg["content"].startswith("Error: bad arguments")
 
 
+def test_actions_marked_done_finish_the_task_without_another_look(executor):
+    client = FakeClient([reply("Opened it.", calls=[tool_call("a", "click", '{"x": 1, "y": 1}')], done=True)])
+    agent, _ = make_agent(client, executor)
+    assert agent.run("open it") == "Opened it."
+    assert executor.calls[0][0] == "click"
+    assert len(client.requests) == 1  # no second model turn just to say it is finished
+
+
+def test_a_failed_action_is_checked_even_when_marked_done(executor):
+    def boom(*a, **k):
+        raise RuntimeError("no display")
+
+    executor.click = boom
+    client = FakeClient([reply("Opened it.", calls=[tool_call("a", "click", '{"x": 1, "y": 1}')], done=True),
+                         reply("That click failed.")])
+    agent, _ = make_agent(client, executor)
+    assert agent.run("open it") == "That click failed."
+    assert len(client.requests) == 2
+
+
 def test_tool_exception_reported_to_model(executor):
     def boom(*a, **k):
         raise RuntimeError("no display")

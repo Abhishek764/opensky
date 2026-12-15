@@ -133,7 +133,10 @@ out", "scroll down", "go back", "new tab", "close the tab", "copy", "paste",
 "undo", "save", "press enter", "volume up", "show the desktop", "minimize", and
 "write ..." or "type ..." to type words where the cursor is ("write who are
 you"). "Open Chrome" and other apps work the same way. Anything else goes to
-the model, which takes about 4 to 5 seconds a step on the ChatGPT plan; that is
+the model, which takes about 4 to 5 seconds a step on the ChatGPT plan. When
+the model knows its actions finish the job (a shortcut, an app, some typing) it
+says so in the same reply, and OpenSky stops there instead of spending another
+step to look at the result; a failed action is still checked; that is
 the service's own response time (measured: the same with a smaller screenshot
 or with GPT-5.6 Luna). Speech is turned into text on your PC with Whisper
 (`base.en`), no key needed. Transcribing starts as soon as you pause, so the

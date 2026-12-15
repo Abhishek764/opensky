@@ -34,6 +34,7 @@ class ToolResult:
     text: str
     acted: bool = False  # changed the screen, so the agent should look again
     screenshot: Screenshot | None = None
+    ok: bool = True  # False when the action failed or was refused
 
 
 def _fn(name: str, description: str, props: dict, required: list[str] | None = None) -> dict:
@@ -154,7 +155,7 @@ class ToolBox:
 
     def call(self, name: str, args: dict) -> ToolResult:
         if name not in TOOL_NAMES:
-            return ToolResult(f"Unknown tool {name!r}.")
+            return ToolResult(f"Unknown tool {name!r}.", ok=False)
         ex, ov = self.executor, self.overlay
 
         if name in ("click", "double_click", "right_click"):

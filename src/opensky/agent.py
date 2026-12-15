@@ -189,19 +189,25 @@ class Agent:
                 self.on_event("answer", answer)
                 return answer
 
-            acted = False
+            acted, all_ok = False, True
             shots = []
             for call in calls:
                 self._check_stop()
                 if self._held():  # the rest of the batch was planned on a screen the user is changing
                     self._tool_reply(call.id, TOOK_OVER)
+                    all_ok = False
                     continue
                 result = self._run_call(call)
                 acted = acted or result.acted
+                all_ok = all_ok and result.ok
                 if result.screenshot is not None:
                     shots.append(result.screenshot)
                 self._tool_reply(call.id, result.text)
 
+            if getattr(msg, "done", False) and all_ok:  # the model said these calls finish it: no checking turn
+                answer = (msg.content or "").strip() or "Done."
+                self.on_event("answer", answer)
+                return answer
             if acted and not self._held():
                 self.toolbox.sleep(self.settle_seconds)
                 self._check_stop()
@@ -258,14 +264,14 @@ class Agent:
             if not isinstance(args, dict):
                 raise ValueError("arguments must be an object")
         except (json.JSONDecodeError, ValueError) as e:
-            return ToolResult(f"Error: bad arguments ({e}).")
+            return ToolResult(f"Error: bad arguments ({e}).", ok=False)
 
         desc = safety.describe(name, args)
         self.on_event("tool", desc)
         if safety.needs_review(name, args, self.confirm_all):
             if self.confirm is None or not self.confirm(desc):
                 self.on_event("status", "Declined")
-                return ToolResult("The user declined this action. Ask what they want instead, or try another way.")
+                return ToolResult("The user declined this action. Ask what they want instead, or try another way.", ok=False)
         try:
             return self.toolbox.call(name, args)
         except Exception as e:  # report to the model so it can recover
@@ -273,4 +279,4 @@ class Agent:
                 self.stop_event.set()
                 raise Stopped() from e
             self.on_event("error", f"{name}: {e}")
-            return ToolResult(f"Error running {name}: {type(e).__name__}: {e}")
+            return ToolResult(f"Error running {name}: {type(e).__name__}: {e}", ok=False)
