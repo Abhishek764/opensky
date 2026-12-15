@@ -144,7 +144,8 @@ h1 {
 
 input[type='password'],
 input[type='url'],
-#model {
+#model,
+.shortcut {
   width: 100%;
   height: 42px;
   padding: 0 12px;
@@ -156,7 +157,8 @@ input[type='url'],
 
 input[type='password']:hover,
 input[type='url']:hover,
-#model:hover {
+#model:hover,
+.shortcut:hover {
   border-color: var(--muted);
 }
 
@@ -248,11 +250,15 @@ summary {
   accent-color: var(--accent);
 }
 
-.hotkey {
-  margin-top: 14px;
-  color: var(--muted);
-  font-size: 14px;
-  line-height: 1.8;
+.shortcut {
+  max-width: 280px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.shortcut:focus {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .actions {

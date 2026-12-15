@@ -27,6 +27,7 @@ const keyInput = $<HTMLInputElement>('#api_key');
 const modelInput = $<HTMLInputElement>('#model');
 const baseInput = $<HTMLInputElement>('#base_url');
 const speed = $<HTMLInputElement>('#mouse_speed');
+const hotkey = $<HTMLInputElement>('#hotkey');
 const message = $('.message');
 $<HTMLImageElement>('.top__logo').src = logo;
 
@@ -86,7 +87,7 @@ function select(provider: Provider): void {
   keyInput.placeholder = provider.has_key ? 'Saved in your credential store. Paste a new key to replace it.' : 'Paste your key';
   $<HTMLDataListElement>('#models').replaceChildren();
 
-  const help = $('.field__help');
+  const help = $('.key-help');
   help.replaceChildren();
   const site = provider.help.split(/\s+/)[0];
   if (site && site.includes('.')) {
@@ -117,10 +118,46 @@ async function load(): Promise<void> {
   $('#speed_out').textContent = speedLabel(config.mouse_speed);
   $<HTMLInputElement>('#confirm_all_actions').checked = config.confirm_all_actions;
   $<HTMLInputElement>('#grab_selection').checked = config.grab_selection;
-  $('.hotkey__keys').textContent = loaded.hotkey.replace(/[<>]/g, '').split('+').filter(Boolean).map((k) => k[0].toUpperCase() + k.slice(1)).join(' + ');
+  setHotkey(loaded.hotkey);
   select(loaded.providers.find((p) => p.id === config.provider) ?? loaded.providers[0]);
   if (!loaded.ready) say('Pick a provider and save to get started.');
 }
+
+const MODIFIER_KEYS = new Set(['Control', 'Alt', 'Shift', 'Meta']);
+
+/** pynput's form, <ctrl>+<alt>+o, shown as Ctrl + Alt + O. */
+function setHotkey(value: string): void {
+  hotkey.dataset.value = value;
+  hotkey.value = value
+    .split('+')
+    .filter(Boolean)
+    .map((part) => part.replace(/[<>]/g, ''))
+    .map((part) => (part === 'cmd' ? 'Win' : part.length === 1 ? part.toUpperCase() : part[0].toUpperCase() + part.slice(1)))
+    .join(' + ');
+}
+
+function keyName(event: KeyboardEvent): string | null {
+  const { code } = event;
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+  if (/^Digit\d$/.test(code)) return code.slice(5);
+  if (/^F\d{1,2}$/.test(code)) return `<${code.toLowerCase()}>`;
+  const named: Record<string, string> = { Space: '<space>', Enter: '<enter>', Tab: '<tab>', Backquote: '`', Slash: '/', Period: '.', Comma: ',' };
+  return named[code] ?? null;
+}
+
+hotkey.addEventListener('keydown', (event) => {
+  if (event.key === 'Tab') return;
+  event.preventDefault();
+  if (MODIFIER_KEYS.has(event.key)) return;
+  const key = keyName(event);
+  const mods = [event.ctrlKey && '<ctrl>', event.altKey && '<alt>', event.shiftKey && '<shift>', event.metaKey && '<cmd>'].filter(Boolean);
+  if (!key || !mods.length) {
+    say('Hold Ctrl, Alt, Shift or Win and press a letter, number, F-key or Space.', 'error');
+    return;
+  }
+  setHotkey([...mods, key].join('+'));
+  say('New shortcut. Save to use it.');
+});
 
 async function fetchModels(): Promise<void> {
   say('Asking the provider for its models…');
@@ -151,6 +188,7 @@ async function save(): Promise<void> {
       mouse_speed: Number(speed.value),
       confirm_all_actions: $<HTMLInputElement>('#confirm_all_actions').checked,
       grab_selection: $<HTMLInputElement>('#grab_selection').checked,
+      hotkey: hotkey.dataset.value ?? '',
     })) as { ready: boolean };
     await load();
     say(

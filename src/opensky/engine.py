@@ -58,6 +58,24 @@ def _base_url(value) -> str | None:
     return url
 
 
+MODIFIERS = {"<ctrl>", "<alt>", "<shift>", "<cmd>"}
+
+
+def _hotkey(value) -> str:
+    """A global shortcut in pynput form, such as <ctrl>+<alt>+o, with a modifier and a key."""
+    from pynput import keyboard
+
+    hotkey = str(value or "").strip().lower()
+    parts = hotkey.split("+")
+    if not (MODIFIERS & set(parts)) or not (set(parts) - MODIFIERS):
+        raise ValueError("The shortcut needs a modifier (Ctrl, Alt, Shift or Win) and one other key")
+    try:
+        keyboard.HotKey.parse(hotkey)
+    except ValueError:
+        raise ValueError(f"Not a key combination: {value}") from None
+    return hotkey
+
+
 def _speed(value, default: float) -> float:
     try:
         return min(max(float(value), 0.0), 2.0)
@@ -99,6 +117,7 @@ class Engine:
     emit: Emit
     make_agent: Callable[["Engine"], Any]  # builds an Agent wired to this engine
     save: Callable[[Config], Any] = save_config
+    on_saved: Callable[[Config], Any] = lambda cfg: None  # e.g. re-register the hotkey
     agent: Any = None
     running: bool = False
     context: dict = field(default_factory=dict)
@@ -149,16 +168,23 @@ class Engine:
         provider = msg.get("provider")
         if provider not in PRESETS and provider not in BACKENDS:
             raise ValueError(f"unknown provider {provider!r}")
-        self.cfg.provider = provider
-        self.cfg.model = (msg.get("model") or "").strip() or None
-        self.cfg.base_url = _base_url(msg.get("base_url"))
-        self.cfg.mouse_speed = _speed(msg.get("mouse_speed", self.cfg.mouse_speed), self.cfg.mouse_speed)
-        self.cfg.confirm_all_actions = bool(msg.get("confirm_all_actions", self.cfg.confirm_all_actions))
-        self.cfg.grab_selection = bool(msg.get("grab_selection", self.cfg.grab_selection))
+        cfg = self.cfg
+        changes = {  # every field is checked before any of them changes
+            "provider": provider,
+            "hotkey": _hotkey(msg["hotkey"]) if msg.get("hotkey") else cfg.hotkey,
+            "model": (msg.get("model") or "").strip() or None,
+            "base_url": _base_url(msg.get("base_url")),
+            "mouse_speed": _speed(msg.get("mouse_speed", cfg.mouse_speed), cfg.mouse_speed),
+            "confirm_all_actions": bool(msg.get("confirm_all_actions", cfg.confirm_all_actions)),
+            "grab_selection": bool(msg.get("grab_selection", cfg.grab_selection)),
+        }
+        for name, value in changes.items():
+            setattr(cfg, name, value)
         key = (msg.get("api_key") or "").strip()
         if key and provider in PRESETS:
             secrets.set_key(provider, key)
         self.save(self.cfg)
+        self.on_saved(self.cfg)
         self.agent = None  # rebuilt with the new provider on the next task
         return {"ready": is_ready(self.cfg)}
 
@@ -348,6 +374,14 @@ def serve() -> int:
             monitor.disarm()
 
     engine._work = work  # type: ignore[method-assign]
+
+    def on_saved(saved: Config) -> None:
+        if saved.hotkey != monitor.hotkey:
+            monitor.stop()
+            monitor.hotkey = saved.hotkey
+            monitor.start()
+
+    engine.on_saved = on_saved
     monitor.start()
     emit({"type": "ready", **engine.hello({})})
     for line in sys.stdin:

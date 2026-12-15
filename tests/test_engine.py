@@ -112,12 +112,30 @@ def test_saving_settings_puts_the_key_in_the_keychain_not_the_config(no_keychain
     assert saved.mouse_speed == 0.15  # unreadable value keeps the old one
 
 
-@pytest.mark.parametrize("bad", [{"provider": "nobody"}, {"provider": "openai", "base_url": "file:///etc/passwd"}])
+def test_new_shortcut_is_saved_and_reregistered():
+    shell = Shell()
+    registered = []
+    shell.engine.on_saved = lambda cfg: registered.append(cfg.hotkey)
+    shell.send(type="settings.save", id=1, provider="openai", hotkey="<CTRL>+<shift>+o")
+    assert shell.reply_to(1)["ok"] is True
+    assert registered == ["<ctrl>+<shift>+o"]
+
+
+@pytest.mark.parametrize("bad", [
+    {"provider": "nobody"},
+    {"provider": "openai", "base_url": "file:///etc/passwd"},
+    {"provider": "openai", "hotkey": "o"},
+    {"provider": "openai", "hotkey": "<ctrl>+<alt>"},
+    {"provider": "openai", "hotkey": "<ctrl>+<nope>"},
+    {"provider": "gemini", "base_url": "ftp://example.com"},
+])
 def test_bad_settings_are_refused(bad):
     shell = Shell()
+    before = vars(shell.engine.cfg).copy()
     shell.send(type="settings.save", id=1, **bad)
     assert shell.reply_to(1)["ok"] is False
     assert shell.saved == []
+    assert vars(shell.engine.cfg) == before
 
 
 def test_settings_list_plans_first_and_flag_saved_keys(no_keychain):
