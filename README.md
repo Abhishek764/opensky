@@ -129,8 +129,10 @@ you"). "Open Chrome" and other apps work the same way. Anything else goes to
 the model, which takes about 4 to 5 seconds a step on the ChatGPT plan; that is
 the service's own response time (measured: the same with a smaller screenshot
 or with GPT-5.6 Luna). Speech is turned into text on your PC with Whisper
-(`tiny.en`), no key needed: about 0.8 s for a three-second sentence on a laptop
-CPU. Turn off *Start listening when the bar opens* in Settings to type instead.
+(`base.en`), no key needed. Transcribing starts as soon as you pause, so the
+text is ready within about 0.1 s of the end of your sentence (measured on five
+spoken commands; 0.55 s without the early start). If you carry on talking, the
+early text is dropped and the whole sentence is transcribed again.
 "Open Chrome" and similar commands skip the model and open the app you named
 in about a millisecond; if that app isn't on the PC, OpenSky says so instead of
 opening a different one.

@@ -152,14 +152,57 @@ def test_take_hands_over_one_sentence_and_keeps_recording():
     assert rec._chunks == []  # the next sentence starts empty
 
 
+def _chunks_into(rec, levels, step=0.05):
+    import numpy as np
+
+    for i, level in enumerate(levels):
+        rec._chunk(np.full((800, 1), int(level * 32768), dtype="int16"), i * step)
+
+
+def test_a_pause_hands_over_the_sentence_so_far_and_speaking_again_outdates_it():
+    import threading
+
+    from opensky.voice import Recorder
+
+    rec, paused, done = Recorder(), [], threading.Event()
+    rec._arm(on_level=None, on_done=done.set, continuous=True,
+             on_pause=lambda wav, version: paused.append(version), now=0.0)
+    _chunks_into(rec, [0.003] * 10 + [0.08] * 20 + [0.004] * 7 + [0.08] * 20 + [0.004] * 40)
+    assert done.wait(2)
+    first, second = paused
+    assert first != second  # the speaker went on after the first pause
+    assert rec.version == second  # the last pause is still current when the sentence ends
+
+
 def _sentence_end(levels, step=0.05):
     from opensky.voice import SilenceDetector
 
     detector = SilenceDetector()
     for i, level in enumerate(levels):
-        if detector.feed(level, i * step):
+        if detector.feed(level, i * step) == "done":
             return round(i * step, 2)
     return None
+
+
+def _events(levels, step=0.05):
+    from opensky.voice import SilenceDetector
+
+    detector = SilenceDetector()
+    events = [(round(i * step, 2), detector.feed(level, i * step)) for i, level in enumerate(levels)]
+    return [(t, e) for t, e in events if e]
+
+
+def test_a_pause_is_announced_before_the_sentence_ends():
+    events = _events([0.003] * 10 + [0.08] * 40 + [0.004] * 40)  # speech stops at 2.5 s
+    names = [e for _, e in events]
+    assert names == ["pause", "done"]
+    (paused, _), (ended, _) = events
+    assert 2.5 <= paused < ended
+
+
+def test_speaking_again_after_a_pause_is_announced():
+    names = [e for _, e in _events([0.003] * 10 + [0.08] * 20 + [0.004] * 7 + [0.08] * 20 + [0.004] * 40)]
+    assert names == ["pause", "resume", "pause", "done"]
 
 
 def test_a_sentence_ends_soon_after_speech_in_a_quiet_room():

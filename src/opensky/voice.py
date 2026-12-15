@@ -1,7 +1,8 @@
 """Voice input: record from the microphone, stop when the speaker goes quiet, transcribe.
 
-Transcription runs on this PC with Whisper (faster-whisper, tiny.en): about 0.8 s for a
-3 s command on a laptop CPU, measured, with no account. Without it, a speech-to-text API.
+Transcription runs on this PC with Whisper (faster-whisper, base.en): about 0.7 s for a
+3 s command on a laptop CPU, measured, with no account. It starts while the speaker is
+still pausing, so most of that time is gone by the moment the sentence ends. Without it, a speech-to-text API.
 Needs the optional extra: pip install "opensky[voice]".
 """
 
@@ -20,8 +21,9 @@ QUIET_LEVEL = 0.012
 SPEECH_OVER_NOISE = 2.5  # speech is this many times louder than the room
 QUIET_OVER_NOISE = 1.6  # and quiet is anything this close to the room's own noise
 QUIET_SECONDS = 0.7  # this much quiet after speech ends the sentence
+EARLY_SECONDS = 0.25  # this much quiet is a pause: start transcribing in case the sentence is over
 MAX_SECONDS = 20.0
-LOCAL_MODEL = "tiny.en"
+LOCAL_MODEL = "base.en"  # tiny.en heard "Open Chrome" as "Open Curl"; base.en got it, measured
 
 
 def available() -> bool:
@@ -35,7 +37,9 @@ def available() -> bool:
 
 
 class SilenceDetector:
-    """Says when a sentence has ended: speech, then QUIET_SECONDS of quiet.
+    """Says when the speaker pauses ("pause"), speaks again ("resume") and has finished ("done").
+
+    A sentence ends with speech, then QUIET_SECONDS of quiet; a pause is the first EARLY_SECONDS of it.
 
     Loud and quiet are judged against the room's own noise, tracked as it goes,
     so a fan or traffic does not keep a sentence open until the time limit.
@@ -44,9 +48,10 @@ class SilenceDetector:
     def __init__(self) -> None:
         self.noise: float | None = None
         self.heard = False
+        self.paused = False
         self.quiet_since: float | None = None
 
-    def feed(self, level: float, now: float) -> bool:
+    def feed(self, level: float, now: float) -> str | None:
         if self.noise is None:  # capped, in case the first sound is already the user talking
             self.noise = min(level, QUIET_LEVEL)
         speech = max(SPEECH_LEVEL, self.noise * SPEECH_OVER_NOISE)
@@ -55,13 +60,18 @@ class SilenceDetector:
             rate = 0.3 if level < self.noise else 0.02
             self.noise += (level - self.noise) * rate
         if level > speech:
-            self.heard, self.quiet_since = True, None
-        elif self.heard and level < quiet:
+            resumed = self.paused
+            self.heard, self.paused, self.quiet_since = True, False, None
+            return "resume" if resumed else None
+        if self.heard and level < quiet:
             self.quiet_since = self.quiet_since if self.quiet_since is not None else now
             if now - self.quiet_since >= QUIET_SECONDS:
-                self.heard, self.quiet_since = False, None  # ready for the next sentence
-                return True
-        return False
+                self.heard, self.paused, self.quiet_since = False, False, None  # ready for the next sentence
+                return "done"
+            if not self.paused and now - self.quiet_since >= EARLY_SECONDS:
+                self.paused = True
+                return "pause"
+        return None
 
 
 class Recorder:
@@ -69,48 +79,66 @@ class Recorder:
         self._chunks: list = []
         self._stream = None
         self._lock = threading.Lock()
+        self.version = 0  # goes up whenever the speaker goes on after a pause
 
     @property
     def recording(self) -> bool:
         return self._stream is not None
 
     def start(self, on_level: Callable[[float], None] | None = None, on_done: Callable[[], None] | None = None,
-              continuous: bool = False) -> None:
+              continuous: bool = False, on_pause: Callable[[bytes, int], None] | None = None) -> None:
         """Record until stop(). on_done fires on its own thread after speech then quiet, or after MAX_SECONDS.
 
         By default it fires once. With continuous=True it fires after every sentence, and take()
-        hands over that sentence while recording goes on.
+        hands over that sentence while recording goes on. on_pause gets the sentence so far, and
+        the version it belongs to, as soon as the speaker pauses.
         """
-        import numpy as np
         import sounddevice as sd
 
         self._chunks = []
-        detector = SilenceDetector()
-        started, fired = time.monotonic(), False
-
-        def finish() -> None:
-            nonlocal fired, started
-            if continuous:  # listen for the next sentence
-                started = time.monotonic()
-            elif fired:
-                return
-            fired = True
-            if on_done is not None:
-                threading.Thread(target=on_done, daemon=True).start()  # never stop the stream from its callback
-
-        def callback(indata, frames, time_info, status):
-            with self._lock:
-                self._chunks.append(indata.copy())
-            level = float(np.sqrt(np.mean((indata.astype(np.float32) / 32768.0) ** 2)))
-            if on_level is not None:
-                on_level(level)
-            now = time.monotonic()
-            if detector.feed(level, now) or now - started > MAX_SECONDS:
-                finish()
-
-        self._stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", callback=callback,
+        self._arm(on_level, on_done, continuous, on_pause, time.monotonic())
+        self._stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16",
+                                      callback=lambda indata, *_: self._chunk(indata, time.monotonic()),
                                       blocksize=SAMPLE_RATE // 20)
         self._stream.start()
+
+    def _arm(self, on_level, on_done, continuous, on_pause, now: float) -> None:
+        self._detector = SilenceDetector()
+        self._on_level, self._on_done, self._on_pause = on_level, on_done, on_pause
+        self._continuous, self._started, self._fired = continuous, now, False
+
+    def _chunk(self, indata, now: float) -> None:
+        """One block of sound from the microphone; never blocks, since it runs on the audio thread."""
+        import numpy as np
+
+        with self._lock:
+            self._chunks.append(indata.copy())
+        level = float(np.sqrt(np.mean((indata.astype(np.float32) / 32768.0) ** 2)))
+        if self._on_level is not None:
+            self._on_level(level)
+        event = self._detector.feed(level, now)
+        if event == "resume":
+            self.version += 1
+        elif event == "pause" and self._on_pause is not None:
+            _later(self._on_pause, self._peek(), self.version)
+        if event == "done" or now - self._started > MAX_SECONDS:
+            self._finish(now)
+
+    def _finish(self, now: float) -> None:
+        if self._continuous:  # listen for the next sentence
+            self._started = now
+        elif self._fired:
+            return
+        self._fired = True
+        if self._on_done is not None:
+            _later(self._on_done)
+
+    def _peek(self) -> bytes:
+        import numpy as np
+
+        with self._lock:
+            chunks = list(self._chunks)
+        return to_wav(np.concatenate(chunks).tobytes()) if chunks else to_wav(b"")
 
     def take(self) -> bytes:
         """The audio recorded since the last take(), as a WAV file; recording goes on."""
@@ -132,6 +160,11 @@ class Recorder:
         with self._lock:
             audio = np.concatenate(self._chunks) if self._chunks else np.zeros((0, 1), dtype="int16")
         return to_wav(audio.tobytes())
+
+
+def _later(fn: Callable, *args) -> None:
+    """Run fn on its own thread: the audio callback must never wait, nor stop its own stream."""
+    threading.Thread(target=fn, args=args, daemon=True).start()
 
 
 def to_wav(pcm16: bytes, rate: int = SAMPLE_RATE) -> bytes:
@@ -159,7 +192,7 @@ def local_available() -> bool:
 
 
 class LocalWhisper:
-    """Whisper on the CPU. Load it ahead of time; the first load downloads about 75 MB once."""
+    """Whisper on the CPU. Load it ahead of time; the first load downloads about 140 MB once."""
 
     def __init__(self, model: str = LOCAL_MODEL) -> None:
         self.name = model

@@ -185,12 +185,13 @@ class FakeRecorder:
     """Each take() hands over the next sentence; on_done() plays the speaker going quiet."""
 
     def __init__(self):
-        self.on_done = None
+        self.on_done = self.on_pause = None
         self.open = False
+        self.version = 0
 
-    def start(self, on_level, on_done, continuous=False):
+    def start(self, on_level, on_done, continuous=False, on_pause=None):
         on_level(0.05)
-        self.on_done = on_done
+        self.on_done, self.on_pause = on_done, on_pause
         self.open = True
 
     def take(self):
@@ -321,6 +322,36 @@ def test_without_the_wake_word_setting_every_sentence_is_a_task():
     recorder.on_done()
     assert shell.next("transcript")["text"] == "open notepad please"
     shell.next("finished")
+
+
+def heard_from(shell):
+    heard = []
+    transcribe = shell.engine.transcribe
+    shell.engine.transcribe = lambda wav: heard.append(wav) or transcribe(wav)
+    return heard
+
+
+def test_the_sentence_is_transcribed_while_the_speaker_pauses():
+    shell = always_on([reply("Done.")], wake_word=False)
+    recorder = with_voice(shell, "open notepad please")
+    heard = heard_from(shell)
+    shell.engine.listen()
+    recorder.on_pause(b"so far", recorder.version)
+    recorder.on_done()  # the pause turned out to be the end
+    assert shell.next("transcript")["text"] == "open notepad please"
+    assert heard == [b"so far"]  # transcribed once, before the sentence ended
+
+
+def test_speaking_again_after_a_pause_transcribes_the_whole_sentence():
+    shell = always_on([reply("Done.")], wake_word=False)
+    recorder = with_voice(shell, "open", "open notepad please")
+    heard = heard_from(shell)
+    shell.engine.listen()
+    recorder.on_pause(b"open", recorder.version)
+    recorder.version += 1  # the speaker went on
+    recorder.on_done()
+    assert shell.next("transcript")["text"] == "open notepad please"
+    assert heard == [b"open", b"wav"]
 
 
 def test_silence_never_ends_always_on_listening():

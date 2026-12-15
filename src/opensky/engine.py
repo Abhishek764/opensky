@@ -19,6 +19,7 @@ import re
 import sys
 import threading
 import time
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 from typing import Any, Callable
@@ -141,6 +142,7 @@ class Engine:
     recording: bool = False
     awake_until: float = 0.0  # until then a sentence needs no wake word
     asking: bool = False  # a review is waiting for Allow or Deny
+    early: tuple[int, Future] | None = None  # a transcript started at the speaker's last pause, and its version
     agent: Any = None
     running: bool = False
     context: dict = field(default_factory=dict)
@@ -306,7 +308,7 @@ class Engine:
         self.emit({"type": "recording", "on": True})
         try:
             self.recorder.start(on_level=lambda level: self.emit({"type": "level", "value": round(level, 3)}),
-                                on_done=self._sentence_done, continuous=True)
+                                on_done=self._sentence_done, continuous=True, on_pause=self._paused)
         except Exception as e:  # no microphone, or it is in use
             self.recording = False
             self.emit({"type": "recording", "on": False})
@@ -324,12 +326,23 @@ class Engine:
         self.wake()  # the last words before the mic button are meant for OpenSky
         threading.Thread(target=self._hear, args=(wav,), daemon=True).start()
 
+    def _paused(self, wav: bytes, version: int) -> None:
+        """The speaker paused: transcribe now, so the text is ready if that was the end of the sentence."""
+        early: Future = Future()
+        self.early = (version, early)
+        try:
+            early.set_result(self.transcribe(wav))
+        except Exception as e:
+            early.set_exception(e)
+
     def _sentence_done(self) -> None:
-        """The speaker paused: act on that sentence while the microphone keeps listening for the next."""
+        """The speaker finished: act on that sentence while the microphone keeps listening for the next."""
         if not self.recording:
             return
+        early, self.early = self.early, None
+        current = early is not None and early[0] == self.recorder.version  # nothing said since that pause
         wav = self.recorder.take()
-        threading.Thread(target=self._hear, args=(wav, True), daemon=True).start()
+        threading.Thread(target=self._hear, args=(wav, True, early[1] if current else None), daemon=True).start()
 
     def _end_listening(self) -> None:
         if self.recording:
@@ -337,9 +350,9 @@ class Engine:
             self.recorder.stop()
             self.emit({"type": "recording", "on": False})
 
-    def _hear(self, wav: bytes, listening: bool = False) -> None:
+    def _hear(self, wav: bytes, listening: bool = False, early: Future | None = None) -> None:
         try:
-            text = self.transcribe(wav)
+            text = early.result() if early is not None else self.transcribe(wav)
         except Exception as e:
             log.exception("transcription failed")
             self.emit({"type": "error", "text": f"Could not transcribe: {e}"})
