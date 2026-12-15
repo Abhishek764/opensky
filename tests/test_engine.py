@@ -173,6 +173,38 @@ def test_switching_provider_closes_the_old_client_and_warms_the_new_one(no_keych
     assert warmed
 
 
+def test_saving_settings_mid_task_keeps_stop_working_and_rebuilds_after(no_keychain):
+    shell = Shell([
+        reply(calls=[tool_call("1", "type_text", json.dumps({"text": "hello"}))]),
+        reply("Still here."),
+    ], confirm_all=True)
+    closed = []
+    shell.client.close = lambda: closed.append(True)
+
+    shell.send(type="task.run", text="type hello")
+    shell.next("confirm")  # the task is now blocked waiting for Allow/Deny
+    running_agent = shell.engine.agent
+
+    shell.send(type="settings.save", id=1, provider="gemini", api_key="AIza")
+    assert shell.reply_to(1)["ok"] is True
+    assert shell.engine.agent is running_agent  # not dropped from under the task
+    assert closed == []  # its client stays open until the task ends
+
+    shell.send(type="task.stop", why="Stopped")
+    assert shell.next("finished")["answer"] == "Stopped."
+    assert shell.executor.calls == []  # the reviewed action never ran
+
+    assert closed == [True]  # rebuilt with the new provider once the task ended
+    assert shell.engine.agent is not None and shell.engine.agent is not running_agent
+    history = json.dumps(shell.engine.agent.messages)
+    assert "type hello" in history  # the conversation survives the rebuild
+
+    shell.send(type="task.run", text="are you there")
+    assert shell.next("finished")["answer"] == "Still here."
+    sent = json.dumps(shell.client.requests[-1]["messages"])
+    assert "type hello" in sent and "are you there" in sent
+
+
 def test_simple_commands_are_answered_without_the_model():
     shell = Shell()
     shell.engine.quick = lambda text: "Opened chrome." if text == "open chrome" else None
