@@ -229,3 +229,13 @@ def test_custom_instructions_join_the_system_prompt(executor):
     agent = Agent(client, "test-model", box, instructions="Answer in Hindi.")
     agent.run("hi")
     assert "Answer in Hindi." in client.requests[0]["messages"][0]["content"]
+
+
+def test_the_model_is_told_the_scale_it_should_use(executor):
+    for relative, scale in ((False, "are pixels in"), (True, "from 0 to 1000")):
+        client = FakeClient([reply("Hi.")])
+        agent, _ = make_agent(client, executor)
+        agent.toolbox.relative = relative
+        agent.reset()
+        agent.run("hello")
+        assert scale in client.requests[0]["messages"][0]["content"]

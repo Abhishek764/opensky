@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass
 from typing import Callable, Protocol
@@ -100,10 +101,10 @@ SCHEMAS: list[dict] = [
             "shape": {"type": "string", "enum": ["circle", "box", "arrow", "text"]},
             "x": _X,
             "y": _Y,
-            "w": {"type": "number", "description": "width (circle, box)"},
-            "h": {"type": "number", "description": "height (circle, box)"},
-            "x2": {"type": "number", "description": "arrow head x"},
-            "y2": {"type": "number", "description": "arrow head y"},
+            "w": {"type": "number", "description": "width (circle, box), in screenshot pixels"},
+            "h": {"type": "number", "description": "height (circle, box), in screenshot pixels"},
+            "x2": {"type": "number", "description": "arrow head x, in screenshot pixels"},
+            "y2": {"type": "number", "description": "arrow head y, in screenshot pixels"},
             "text": {"type": "string"},
             "color": {"type": "string", "description": "CSS color, default #ff3b6b"},
         },
@@ -121,6 +122,15 @@ SCHEMAS: list[dict] = [
     ),
 ]
 
+
+
+def _relative(schemas: list[dict]) -> list[dict]:
+    """The same tools for a model that gives positions from 0 to 1000 across the screenshot."""
+    text = json.dumps(schemas).replace("in screenshot pixels", "from 0 to 1000 across the screenshot")
+    return json.loads(text)
+
+
+RELATIVE_SCHEMAS = _relative(SCHEMAS)
 TOOL_NAMES = {s["function"]["name"] for s in SCHEMAS}
 
 
@@ -137,9 +147,10 @@ class ToolBox:
         self.overlay = overlay or NullOverlay()
         self.sleep = sleep
         self.last: Screenshot | None = None
+        self.relative = False  # the model gives positions from 0 to 1000 instead of in screenshot pixels
 
     def schemas(self) -> list[dict]:
-        return SCHEMAS
+        return RELATIVE_SCHEMAS if self.relative else SCHEMAS
 
     def look(self) -> Screenshot:
         self.last = self._capture()
@@ -148,10 +159,17 @@ class ToolBox:
     def _pt(self, args: dict, kx: str = "x", ky: str = "y") -> tuple[int, int]:
         if self.last is None:
             self.look()
-        return self.last.to_screen(float(args[kx]), float(args[ky]))
+        x, y = float(args[kx]), float(args[ky])
+        if self.relative:
+            x, y = x * self.last.width / 1000, y * self.last.height / 1000
+        return self.last.to_screen(x, y)
 
-    def _len(self, v) -> int:
-        return round(float(v) * (self.last.scale if self.last else 1.0))
+    def _len(self, v, across: str) -> int:
+        """A length on the screen; across is the screenshot side it is measured along: "width" or "height"."""
+        v = float(v)
+        if self.relative:
+            v *= getattr(self.last, across) / 1000
+        return round(v * self.last.scale)
 
     def call(self, name: str, args: dict) -> ToolResult:
         if name not in TOOL_NAMES:
@@ -213,9 +231,9 @@ class ToolBox:
             x, y = self._pt(args)
             geom = {"x": x, "y": y}
             if "w" in args:
-                geom["w"] = self._len(args["w"])
+                geom["w"] = self._len(args["w"], "width")
             if "h" in args:
-                geom["h"] = self._len(args["h"])
+                geom["h"] = self._len(args["h"], "height")
             if "x2" in args and "y2" in args:
                 geom["x2"], geom["y2"] = self._pt(args, "x2", "y2")
             ov.annotate(str(args["shape"]), geom, str(args.get("text", "")), str(args.get("color", "#ff3b6b")))

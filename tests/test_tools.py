@@ -1,3 +1,5 @@
+import json
+
 from conftest import make_shot
 
 from opensky.tools import SCHEMAS, ToolBox
@@ -67,3 +69,30 @@ def test_style_captions(executor):
     b = ToolBox(executor, capture=make_shot, overlay=Ov(), sleep=lambda s: None)
     assert not b.call("style_captions", {"background": "yellow", "color": "black"}).acted
     assert calls == [("yellow", "black")]
+
+
+def relative_box(executor, overlay=None):
+    b = box(executor, overlay)  # the screenshot is 100x50, the screen twice that
+    b.relative = True
+    return b
+
+
+def test_a_model_that_counts_to_1000_clicks_the_right_place(executor):
+    b = relative_box(executor)
+    b.call("click", {"x": 500, "y": 500})
+    b.call("drag", {"x": 0, "y": 0, "x2": 1000, "y2": 1000})
+    assert executor.calls == [("click", 100, 50, "left", 1), ("drag", 0, 0, 198, 98)]  # kept on the screen
+
+
+def test_drawing_is_scaled_for_it_too(executor, overlay):
+    relative_box(executor, overlay).call("annotate", {"shape": "box", "x": 100, "y": 100, "w": 500, "h": 500})
+    assert overlay.calls == [("annotate", "box", {"x": 20, "y": 10, "w": 100, "h": 50}, "", "#ff3b6b")]
+
+
+def test_the_tools_say_which_scale_to_use(executor):
+    b = box(executor)
+    assert "pixels" in json.dumps(b.schemas()) and "1000" not in json.dumps(b.schemas())
+    b.relative = True
+    assert "pixels" not in json.dumps(b.schemas()) and "1000" in json.dumps(b.schemas())
+    b.relative = False
+    assert "pixels" in json.dumps(b.schemas())  # the shared descriptions were not changed

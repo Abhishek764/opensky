@@ -87,7 +87,7 @@ const MODELS = [
   { name: 'Mistral', model: 'mistral-medium-latest', key: 'Key' },
   { name: 'Together', model: 'Qwen2.5-VL-72B', key: 'Key' },
   { name: 'OpenRouter', model: 'any vision model', key: 'Key' },
-  { name: 'Ollama', model: 'qwen2.5vl:7b', key: 'Nothing, runs locally' },
+  { name: 'Ollama', model: 'qwen3-vl:8b-instruct', key: 'Nothing, runs locally' },
   { name: 'LM Studio', model: 'any local model', key: 'Nothing, runs locally' },
 ]
 

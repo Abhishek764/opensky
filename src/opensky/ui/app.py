@@ -86,7 +86,7 @@ class OpenSkyApp:
 
         self.toolbox = ToolBox(
             self.executor,
-            capture=lambda: capture(self.cfg.screenshot_max_width, self.cfg.grid),
+            capture=lambda: capture(self.cfg.screenshot_max_width, self.cfg.grid and not self.toolbox.relative),
             overlay=SignalOverlay(self.bridge),
         )
         self.agent: Agent | None = None
@@ -136,6 +136,7 @@ class OpenSkyApp:
         _, model, _ = self.cfg.resolve()
         history = self.agent.messages if self.agent else None
         self.executor.mouse_speed = self.cfg.mouse_speed
+        self.toolbox.relative = self.cfg.relative_coordinates()
         self.agent = Agent(
             make_client(self.cfg),
             model,
