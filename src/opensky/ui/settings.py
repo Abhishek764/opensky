@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -11,17 +12,26 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
     QLabel,
+    QHBoxLayout,
     QLineEdit,
+    QMessageBox,
+    QPushButton,
 )
+
 
 from opensky import secrets
 from opensky.config import PRESETS, Config, save_config
+from opensky.llm import list_models
 
 KEY_HELP = {
     "openai": "platform.openai.com/api-keys",
     "anthropic": "console.anthropic.com/settings/keys",
     "gemini": "aistudio.google.com/apikey",
     "openrouter": "openrouter.ai/keys",
+    "xai": "console.x.ai",
+    "groq": "console.groq.com/keys",
+    "mistral": "console.mistral.ai/api-keys",
+    "together": "api.together.ai/settings/api-keys",
     "ollama": "no key needed: run `ollama serve`",
     "lmstudio": "no key needed: start the local server in LM Studio",
 }
@@ -41,8 +51,18 @@ class SettingsDialog(QDialog):
         self.provider.currentTextChanged.connect(self._provider_changed)
         form.addRow("Provider", self.provider)
 
-        self.model = QLineEdit(cfg.model or "")
-        form.addRow("Model", self.model)
+        self.model_box = QComboBox()
+        self.model_box.setEditable(True)
+        self.model_box.setInsertPolicy(QComboBox.NoInsert)
+        self.model = self.model_box.lineEdit()
+        self.model.setText(cfg.model or "")
+        fetch = QPushButton("Fetch models")
+        fetch.setToolTip("List the models your key can use")
+        fetch.clicked.connect(self._fetch_models)
+        model_row = QHBoxLayout()
+        model_row.addWidget(self.model_box, 1)
+        model_row.addWidget(fetch)
+        form.addRow("Model", model_row)
 
         self.base_url = QLineEdit(cfg.base_url or "")
         form.addRow("Endpoint", self.base_url)
@@ -82,6 +102,24 @@ class SettingsDialog(QDialog):
         stored = secrets.get_key(provider)
         self.key.setPlaceholderText("saved in your keychain" if stored else "paste your key")
         self.key_help.setText(KEY_HELP.get(provider, ""))
+
+    def _fetch_models(self) -> None:
+        provider = self.provider.currentText()
+        base = self.base_url.text().strip() or PRESETS[provider][0]
+        key = self.key.text().strip() or secrets.get_key(provider) or ""
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            models = list_models(base, key)
+        except Exception as e:
+            QMessageBox.warning(self, "OpenSky", f"Couldn't list models: {e}")
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        current = self.model.text()
+        self.model_box.clear()
+        self.model_box.addItems(models)
+        self.model.setText(current)
+        self.model_box.showPopup()
 
     def _save(self) -> None:
         provider = self.provider.currentText()

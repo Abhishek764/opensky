@@ -58,7 +58,14 @@ through Ollama or LM Studio.
 
 Full comparison with Skydive: [docs/SKYDIVE.md](docs/SKYDIVE.md).
 
-## Quick start
+## Download
+
+**Windows:** grab `OpenSky-<version>-Setup.exe` from the
+[latest release](https://github.com/Abhishek764/opensky/releases/latest), run it,
+and OpenSky opens its settings so you can paste an API key. A portable zip is
+there too. macOS and Linux: run from source below for now.
+
+## Quick start (from source)
 
 You need Python 3.10 or newer.
 
@@ -102,11 +109,24 @@ API, so any model with **vision and tool calling** works.
 | Provider | `opensky init --provider` | Key variable | Notes |
 | --- | --- | --- | --- |
 | OpenAI | `openai` | `OPENAI_API_KEY` | default model `gpt-4.1` |
-| Anthropic | `anthropic` | `ANTHROPIC_API_KEY` | pass `--model <model id>` |
+| Anthropic | `anthropic` | `ANTHROPIC_API_KEY` | default `claude-sonnet-5-5` |
 | Google Gemini | `gemini` | `GEMINI_API_KEY` | default `gemini-2.5-flash` |
-| OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | hundreds of models |
+| xAI Grok | `xai` | `XAI_API_KEY` | default `grok-4` |
+| Groq | `groq` | `GROQ_API_KEY` | fast Llama 4 vision models |
+| Mistral | `mistral` | `MISTRAL_API_KEY` | default `mistral-medium-latest` |
+| Together AI | `together` | `TOGETHER_API_KEY` | open-weight vision models |
+| OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | hundreds of models behind one key |
 | Ollama | `ollama` | none | local, e.g. `qwen2.5vl:7b` |
 | LM Studio | `lmstudio` | none | local |
+
+In the app, open **Settings** (the ⚙ button or the tray icon), pick a
+provider, paste your key and press **Fetch models** to choose from the models
+your key can use. Keys are stored in your OS keychain.
+
+API keys are billed per use by each provider and are separate from chat
+subscriptions such as ChatGPT Plus or Claude Pro, which can't be used by
+third-party apps. To try OpenSky for free, use a Google AI Studio key
+(Gemini has a free tier) or a local model through Ollama.
 
 Any other OpenAI-compatible server: set `base_url` and `model` in the config.
 `OPENSKY_API_KEY`, `OPENSKY_PROVIDER`, `OPENSKY_MODEL` and `OPENSKY_BASE_URL`
