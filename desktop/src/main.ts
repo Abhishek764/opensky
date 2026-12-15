@@ -23,7 +23,9 @@ const BAR_HEIGHT = { min: 72, max: 600 };
 const MAX_TEXT = 20_000;
 const GEOMETRY_KEYS = ['x', 'y', 'x2', 'y2', 'w', 'h'];
 
+type Page = 'bar' | 'overlay' | 'settings' | 'beacon';
 let bar: BrowserWindow | null = null;
+let beacon: BrowserWindow | null = null;
 let overlay: BrowserWindow | null = null;
 let settings: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -35,7 +37,7 @@ const hideFromCapture = !process.env.OPENSKY_SHOW_IN_CAPTURE; // set it to take 
 const asset = (name: string) =>
   path.join(app.isPackaged ? path.join(process.resourcesPath, 'assets') : path.join(app.getAppPath(), 'assets'), name);
 
-function load(win: BrowserWindow, page: 'bar' | 'overlay' | 'settings'): void {
+function load(win: BrowserWindow, page: Page): void {
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) void win.loadURL(`${MAIN_WINDOW_VITE_DEV_SERVER_URL}/${page}.html`);
   else void win.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/${page}.html`));
 }
@@ -54,7 +56,7 @@ function harden(win: BrowserWindow): void {
   win.webContents.on('will-navigate', (event) => event.preventDefault());
 }
 
-function create(options: Electron.BrowserWindowConstructorOptions, page: 'bar' | 'overlay' | 'settings'): BrowserWindow {
+function create(options: Electron.BrowserWindowConstructorOptions, page: Page): BrowserWindow {
   const win = new BrowserWindow({
     ...options,
     show: false,
@@ -123,6 +125,28 @@ function createOverlay(): void {
   overlay.on('closed', () => {
     overlay = null;
     if (!quitting) createOverlay(); // however it went, OpenSky keeps its overlay until Quit
+  });
+}
+
+const BEACON = { size: 40, top: 4 }; // a small dot, top middle of the screen, always there
+
+function placeBeacon(): void {
+  const area = screen.getPrimaryDisplay().workArea;
+  beacon?.setBounds({ width: BEACON.size, height: BEACON.size, x: Math.round(area.x + (area.width - BEACON.size) / 2), y: area.y + BEACON.top });
+}
+
+function createBeacon(): void {
+  beacon = create(
+    { width: BEACON.size, height: BEACON.size, frame: false, transparent: true, focusable: false, resizable: false, skipTaskbar: true, hasShadow: false },
+    'beacon',
+  );
+  placeBeacon();
+  beacon.setAlwaysOnTop(true, 'screen-saver');
+  beacon.setContentProtection(hideFromCapture); // never in the model's screenshots
+  beacon.once('ready-to-show', () => beacon?.showInactive());
+  beacon.on('closed', () => {
+    beacon = null;
+    if (!quitting) createBeacon(); // however it went, OpenSky keeps its beacon until Quit
   });
 }
 
@@ -260,10 +284,12 @@ function route(event: EngineEvent): void {
     case 'working':
       deliver(overlay, event);
       deliver(bar, event);
+      deliver(beacon, event);
       return;
     case 'level':
     case 'recording':
       deliver(bar, event);
+      deliver(beacon, event);
       return;
     case 'ready':
       if (!event.ready) openSettings();
@@ -318,6 +344,7 @@ function listen(): void {
   });
   ipcMain.on(CHANNELS.ui, (event, action: unknown) => {
     if (!fromApp(event) || !includes(UI_ACTIONS, action)) return;
+    if (action === 'bar:show') showBar();
     if (action === 'bar:hide') bar?.hide();
     if (action === 'settings:open') openSettings();
     if (action === 'settings:close') settings?.close();
@@ -340,6 +367,8 @@ void app.whenReady().then(() => {
   listen();
   createOverlay();
   createBar();
+  createBeacon();
+  screen.on('display-metrics-changed', placeBeacon);
   startWithWindowsOnFirstRun();
   createTray();
   engine.on('event', route);

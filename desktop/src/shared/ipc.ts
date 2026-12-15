@@ -10,7 +10,7 @@ export const CHANNELS = {
 
 export const ENGINE_REQUESTS = ['hello', 'settings.get', 'settings.save', 'models.list'] as const;
 export const ENGINE_COMMANDS = ['task.run', 'task.stop', 'task.confirm', 'chat.new', 'voice.start', 'voice.stop'] as const;
-export const UI_ACTIONS = ['bar:hide', 'settings:open', 'settings:close'] as const;
+export const UI_ACTIONS = ['bar:show', 'bar:hide', 'settings:open', 'settings:close'] as const;
 export const BAR_MODES = ['idle', 'working', 'confirm', 'done'] as const;
 
 export type EngineRequest = (typeof ENGINE_REQUESTS)[number];

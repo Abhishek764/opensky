@@ -119,7 +119,9 @@ first step while you are still explaining the rest. When it asks before a risky
 step, say "yes" or "no" ("no, send it to Alex" works too). The mic button turns
 the microphone off and on. In a room where other people talk, turn on *Only
 start a task when I say "Sky" first* in Settings, and OpenSky then ignores
-sentences that don't start with "Sky" ("Sky, open my downloads"). OpenSky keeps running in the tray until you say "Quit OpenSky" (or
+sentences that don't start with "Sky" ("Sky, open my downloads"). A small dot at the top middle of the screen is always there: blue while
+OpenSky listens (it swells as you speak), amber while it works, grey when the
+microphone is off. Click it to open the bar. OpenSky keeps running in the tray until you say "Quit OpenSky" (or
 "Sky, quit") or choose **Quit OpenSky** in the tray menu. If the microphone
 is unplugged, the PC sleeps, or no microphone is free at start-up, OpenSky keeps
 trying and starts listening again by itself; it stays off only when you mute it. If the bar or the pointer overlay crashes, or is closed with Alt+F4, it
