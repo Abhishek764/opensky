@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:" />
+    <title>OpenSky</title>
+  </head>
+  <body class="bar-page">
+    <main class="bar" data-mode="idle">
+      <section class="card" aria-label="OpenSky">
+        <form class="ask">
+          <img class="ask__logo" alt="" width="28" height="28" />
+          <label class="sr" for="task">Task</label>
+          <input id="task" autocomplete="off" spellcheck="false" placeholder="Tell OpenSky what to do" />
+          <kbd class="ask__hint">Enter</kbd>
+          <button type="button" class="icon-btn" data-action="settings" aria-label="Settings">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm7.4-2.5.1-1-.1-1 2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1l-.4-2.6h-4l-.4 2.6c-.6.3-1.2.6-1.7 1l-2.5-1-2 3.5L4.6 11l-.1 1 .1 1-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5-2.1-1.6Z"/></svg>
+          </button>
+        </form>
+        <p class="context" hidden></p>
+        <ol class="feed" aria-live="polite"></ol>
+        <div class="confirm" hidden>
+          <p class="confirm__text"></p>
+          <div class="confirm__actions">
+            <button type="button" class="btn" data-action="deny">Deny</button>
+            <button type="button" class="btn btn--primary" data-action="allow">Allow</button>
+          </div>
+        </div>
+        <div class="answer" hidden>
+          <p class="answer__text"></p>
+          <button type="button" class="link-btn" data-action="new-chat">Start a new chat</button>
+        </div>
+      </section>
+      <section class="pill" aria-live="polite">
+        <span class="pill__orb" aria-hidden="true"></span>
+        <span class="pill__status">Looking at the screen</span>
+        <span class="pill__stop"><kbd>Esc</kbd><kbd>Esc</kbd> stops</span>
+      </section>
+    </main>
+    <script type="module" src="/src/ui/bar.ts"></script>
+  </body>
+</html>

@@ -95,6 +95,22 @@ Try:
 
 Prefer the terminal? `opensky run "open example.com and scroll to the bottom"`.
 
+### The new desktop app (preview)
+
+`desktop/` holds the next Windows app: an Electron shell (command bar, overlay,
+settings, tray) that drives the same Python agent through `opensky engine`, a
+JSON-lines process on stdin and stdout. To run it from source, finish the steps
+above (it uses `.venv`), then, with Node 22:
+
+```bash
+cd desktop
+npm install
+npm start
+```
+
+Set `OPENSKY_PYTHON` to use a different Python. OpenSky's windows are hidden
+from screenshots; set `OPENSKY_SHOW_IN_CAPTURE=1` when you want to capture them.
+
 ### Platform notes
 
 - **macOS:** allow your terminal (or Python) under *System Settings → Privacy & Security* for **Screen Recording** and **Accessibility**, then restart it.
@@ -177,6 +193,9 @@ API keys are never written to this file; keep them in environment variables.
      mouse moved        ToolBox ─▶ Executor (mouse, keyboard, apps)
                            └────▶ Overlay  (pointer, shapes, captions)
 ```
+
+In the desktop app the bar, overlay and settings are Electron windows; the
+agent, screen capture, input and hotkey stay in Python behind `opensky engine`.
 
 The full design, including the threading model, coordinate mapping and the
 safety layer, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

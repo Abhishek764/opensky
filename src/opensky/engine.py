@@ -142,7 +142,7 @@ class Engine:
         return {"version": __version__, "ready": is_ready(self.cfg)}
 
     def get_settings(self, _msg: dict) -> dict:
-        return {"config": {k: getattr(self.cfg, k) for k in SETTABLE}, "providers": providers(),
+        return {"config": {k: getattr(self.cfg, k) for k in SETTABLE}, "hotkey": self.cfg.hotkey, "providers": providers(),
                 "ready": is_ready(self.cfg)}
 
     def save_settings(self, msg: dict) -> dict:

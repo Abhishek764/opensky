@@ -1,0 +1,271 @@
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, session, shell, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import path from 'node:path';
+import started from 'electron-squirrel-startup';
+import { Engine, engineCommand } from './engine';
+import {
+  BAR_MODES,
+  CHANNELS,
+  ENGINE_COMMANDS,
+  ENGINE_REQUESTS,
+  includes,
+  UI_ACTIONS,
+  type BarMode,
+  type EngineEvent,
+  type Payload,
+} from './shared/ipc';
+
+if (started || !app.requestSingleInstanceLock()) app.quit();
+
+const BAR_WIDTH = 720;
+const PILL = { width: 460, height: 64 };
+const BAR_HEIGHT = { min: 72, max: 600 };
+const MAX_TEXT = 20_000;
+const GEOMETRY_KEYS = ['x', 'y', 'x2', 'y2', 'w', 'h'];
+
+let bar: BrowserWindow | null = null;
+let overlay: BrowserWindow | null = null;
+let settings: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let barMode: BarMode = 'idle';
+const engine = new Engine(engineCommand());
+const hideFromCapture = !process.env.OPENSKY_SHOW_IN_CAPTURE; // set it to take screenshots of OpenSky itself
+
+const asset = (name: string) =>
+  path.join(app.isPackaged ? path.join(process.resourcesPath, 'assets') : path.join(app.getAppPath(), 'assets'), name);
+
+function load(win: BrowserWindow, page: 'bar' | 'overlay' | 'settings'): void {
+  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) void win.loadURL(`${MAIN_WINDOW_VITE_DEV_SERVER_URL}/${page}.html`);
+  else void win.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/${page}.html`));
+}
+
+function trusted(url: string | undefined): boolean {
+  if (!url) return false;
+  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) return url.startsWith(MAIN_WINDOW_VITE_DEV_SERVER_URL);
+  return url.startsWith('file://');
+}
+
+function harden(win: BrowserWindow): void {
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
+}
+
+function create(options: Electron.BrowserWindowConstructorOptions, page: 'bar' | 'overlay' | 'settings'): BrowserWindow {
+  const win = new BrowserWindow({
+    ...options,
+    show: false,
+    icon: asset('icon.ico'),
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  harden(win);
+  load(win, page);
+  return win;
+}
+
+// -- windows ------------------------------------------------------------------
+
+function createOverlay(): void {
+  const { bounds } = screen.getPrimaryDisplay();
+  overlay = create(
+    { ...bounds, frame: false, transparent: true, focusable: false, resizable: false, skipTaskbar: true, hasShadow: false, enableLargerThanScreen: true },
+    'overlay',
+  );
+  overlay.setIgnoreMouseEvents(true);
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  overlay.setContentProtection(hideFromCapture); // the model never sees its own drawings
+  overlay.once('ready-to-show', () => overlay?.showInactive());
+}
+
+function createBar(): void {
+  bar = create(
+    {
+      width: BAR_WIDTH,
+      height: BAR_HEIGHT.min,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      maximizable: false,
+      minimizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      hasShadow: false,
+    },
+    'bar',
+  );
+  bar.setAlwaysOnTop(true, 'screen-saver');
+  bar.setContentProtection(hideFromCapture);
+  bar.on('blur', () => {
+    if (barMode === 'idle' || barMode === 'done') bar?.hide();
+  });
+}
+
+function showBar(label = ''): void {
+  if (!bar) return;
+  bar.webContents.send(CHANNELS.event, { type: 'summon', label });
+  bar.show();
+  bar.moveTop();
+  bar.focus();
+}
+
+function layoutBar(mode: BarMode, height: number): void {
+  if (!bar) return;
+  barMode = mode;
+  const area = screen.getPrimaryDisplay().workArea;
+  if (mode === 'working') {
+    // A small pill at the bottom that clicks pass through, so the agent can work anywhere.
+    bar.setIgnoreMouseEvents(true);
+    bar.setBounds({
+      width: PILL.width,
+      height: PILL.height,
+      x: Math.round(area.x + (area.width - PILL.width) / 2),
+      y: area.y + area.height - PILL.height - 12,
+    });
+    if (!bar.isVisible()) bar.showInactive();
+    return;
+  }
+  bar.setIgnoreMouseEvents(false);
+  const h = Math.round(Math.min(Math.max(height, BAR_HEIGHT.min), BAR_HEIGHT.max));
+  bar.setBounds({
+    width: BAR_WIDTH,
+    height: h,
+    x: Math.round(area.x + (area.width - BAR_WIDTH) / 2),
+    y: Math.round(area.y + area.height * 0.18),
+  });
+  if (mode === 'confirm' || mode === 'done') {
+    bar.show();
+    bar.moveTop();
+    bar.focus();
+  }
+}
+
+function openSettings(): void {
+  if (settings) {
+    settings.show();
+    settings.focus();
+    return;
+  }
+  settings = create(
+    { width: 880, height: 680, minWidth: 760, minHeight: 560, title: 'OpenSky settings', autoHideMenuBar: true, backgroundColor: '#fbf8f1' },
+    'settings',
+  );
+  settings.once('ready-to-show', () => settings?.show());
+  settings.on('closed', () => (settings = null));
+}
+
+function createTray(): void {
+  const image = nativeImage.createFromPath(asset('tray.png')).resize({ width: 16, height: 16 });
+  tray = new Tray(image);
+  tray.setToolTip('OpenSky');
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Open OpenSky', click: () => showBar() },
+      { label: 'Settings', click: openSettings },
+      { type: 'separator' },
+      { label: 'Quit OpenSky', click: () => app.quit() },
+    ]),
+  );
+  tray.on('click', () => showBar());
+}
+
+// -- engine events --------------------------------------------------------------
+
+/** The engine speaks physical pixels of the primary display; windows speak DIPs. */
+function toDip(event: EngineEvent): EngineEvent {
+  const scale = screen.getPrimaryDisplay().scaleFactor;
+  const args = { ...(event.args as Record<string, unknown>) };
+  for (const key of GEOMETRY_KEYS) if (typeof args[key] === 'number') args[key] = (args[key] as number) / scale;
+  if (args.geom && typeof args.geom === 'object') {
+    const geom = { ...(args.geom as Record<string, unknown>) };
+    for (const key of GEOMETRY_KEYS) if (typeof geom[key] === 'number') geom[key] = (geom[key] as number) / scale;
+    args.geom = geom;
+  }
+  return { ...event, args };
+}
+
+function route(event: EngineEvent): void {
+  switch (event.type) {
+    case 'overlay':
+      overlay?.webContents.send(CHANNELS.event, toDip(event));
+      return;
+    case 'summon':
+      showBar(String(event.label ?? ''));
+      return;
+    case 'working':
+      overlay?.webContents.send(CHANNELS.event, event);
+      bar?.webContents.send(CHANNELS.event, event);
+      return;
+    case 'ready':
+      if (!event.ready) openSettings();
+      return;
+    default:
+      bar?.webContents.send(CHANNELS.event, event);
+      settings?.webContents.send(CHANNELS.event, event);
+  }
+}
+
+// -- IPC from the windows -------------------------------------------------------
+
+function payload(value: unknown): Payload {
+  if (value === undefined) return {};
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('payload must be an object');
+  const entries = Object.entries(value);
+  if (entries.length > 20) throw new Error('payload has too many fields');
+  for (const [, v] of entries) {
+    const ok =
+      v === null ||
+      typeof v === 'boolean' ||
+      (typeof v === 'number' && Number.isFinite(v)) ||
+      (typeof v === 'string' && v.length <= MAX_TEXT);
+    if (!ok) throw new Error('payload values must be short strings, numbers or booleans');
+  }
+  return value as Payload;
+}
+
+function fromApp(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+  return trusted(event.senderFrame?.url);
+}
+
+function listen(): void {
+  ipcMain.handle(CHANNELS.request, (event, type: unknown, body: unknown) => {
+    if (!fromApp(event) || !includes(ENGINE_REQUESTS, type)) throw new Error('not allowed');
+    return engine.request(type, payload(body));
+  });
+  ipcMain.on(CHANNELS.command, (event, type: unknown, body: unknown) => {
+    if (!fromApp(event) || !includes(ENGINE_COMMANDS, type)) return;
+    try {
+      engine.send(type, payload(body));
+    } catch (error) {
+      console.error(error);
+    }
+  });
+  ipcMain.on(CHANNELS.layout, (event, mode: unknown, height: unknown) => {
+    if (!fromApp(event) || event.sender !== bar?.webContents) return;
+    if (includes(BAR_MODES, mode) && typeof height === 'number' && Number.isFinite(height)) layoutBar(mode, height);
+  });
+  ipcMain.on(CHANNELS.ui, (event, action: unknown) => {
+    if (!fromApp(event) || !includes(UI_ACTIONS, action)) return;
+    if (action === 'bar:hide') bar?.hide();
+    if (action === 'settings:open') openSettings();
+    if (action === 'settings:close') settings?.close();
+  });
+}
+
+// -- lifecycle -------------------------------------------------------------------
+
+app.on('second-instance', () => showBar());
+app.on('window-all-closed', () => undefined); // lives in the tray
+app.on('before-quit', () => engine.stop());
+
+void app.whenReady().then(() => {
+  const allowed = new Set(['clipboard-sanitized-write']); // the Copy button in settings
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(allowed.has(permission)));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
+  listen();
+  createOverlay();
+  createBar();
+  createTray();
+  engine.on('event', route);
+  engine.start();
+});

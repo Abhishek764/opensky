@@ -1,0 +1,187 @@
+import './fonts';
+import './settings.css';
+import logo from '../logo.svg';
+import type { Provider, Settings } from '../shared/ipc';
+
+const INSTALL: Record<string, string> = {
+  chatgpt: 'https://github.com/openai/codex',
+  opencode: 'https://opencode.ai',
+  'gemini-cli': 'https://github.com/google-gemini/gemini-cli',
+};
+const LEAD: Record<Provider['kind'], string> = {
+  plan: 'Uses the subscription you already pay for through its official command-line tool. No API key and no extra bill. Slower per step than an API key.',
+  api: 'Pay per use with an API key from the provider. The fastest option.',
+  local: 'Runs on this PC with no account. Needs a vision model and a decent GPU.',
+};
+const GROUPS: [Provider['kind'], string][] = [
+  ['plan', 'A plan you already have'],
+  ['api', 'API key'],
+  ['local', 'On this PC'],
+];
+
+const api = window.opensky;
+const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+const form = $<HTMLFormElement>('.layout');
+const nav = $('.providers');
+const keyInput = $<HTMLInputElement>('#api_key');
+const modelInput = $<HTMLInputElement>('#model');
+const baseInput = $<HTMLInputElement>('#base_url');
+const speed = $<HTMLInputElement>('#mouse_speed');
+const message = $('.message');
+$<HTMLImageElement>('.top__logo').src = logo;
+
+let settings: Settings | null = null;
+let selected: Provider;
+
+function say(text: string, tone: 'ok' | 'error' | '' = ''): void {
+  message.textContent = text;
+  message.dataset.tone = tone;
+}
+
+function speedLabel(value: number): string {
+  if (value === 0) return 'instant';
+  return value < 0.25 ? 'quick' : value < 0.5 ? 'easy to follow' : 'slow';
+}
+
+function renderNav(): void {
+  if (!settings) return;
+  nav.replaceChildren();
+  for (const [kind, title] of GROUPS) {
+    const heading = document.createElement('h3');
+    heading.textContent = title;
+    nav.append(heading);
+    for (const provider of settings.providers.filter((p) => p.kind === kind)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'provider';
+      button.dataset.id = provider.id;
+      button.setAttribute('aria-current', String(provider.id === selected.id));
+      const name = document.createElement('span');
+      name.className = 'provider__name';
+      name.textContent = provider.label;
+      button.append(name);
+      const ready = provider.kind === 'plan' ? provider.installed : provider.kind === 'api' ? provider.has_key : false;
+      if (provider.kind !== 'local') {
+        const mark = document.createElement('span');
+        mark.className = ready ? 'provider__mark' : 'provider__mark provider__mark--off';
+        mark.textContent = ready ? (provider.kind === 'plan' ? 'installed' : 'key saved') : provider.kind === 'plan' ? 'not installed' : '';
+        button.append(mark);
+      }
+      nav.append(button);
+    }
+  }
+}
+
+function select(provider: Provider): void {
+  selected = provider;
+  const current = provider.id === settings?.config.provider;
+  form.dataset.kind = provider.kind;
+  $('.detail__title').textContent = provider.label;
+  $('.detail__lead').textContent = LEAD[provider.kind];
+  modelInput.value = current ? (settings?.config.model ?? '') : '';
+  modelInput.placeholder = provider.default_model || 'Default model';
+  baseInput.value = current ? (settings?.config.base_url ?? '') : '';
+  baseInput.placeholder = provider.base_url || 'https://';
+  keyInput.value = '';
+  keyInput.placeholder = provider.has_key ? 'Saved in your credential store. Paste a new key to replace it.' : 'Paste your key';
+  $<HTMLDataListElement>('#models').replaceChildren();
+
+  const help = $('.field__help');
+  help.replaceChildren();
+  const site = provider.help.split(/\s+/)[0];
+  if (site && site.includes('.')) {
+    const link = document.createElement('a');
+    link.href = `https://${site}`;
+    link.target = '_blank';
+    link.rel = 'noreferrer';
+    link.textContent = site;
+    help.append('Get a key at ', link, provider.help.slice(site.length));
+  } else help.textContent = provider.help;
+
+  if (provider.kind === 'plan') {
+    const badge = $('.badge');
+    badge.textContent = provider.installed ? 'Installed' : 'Not installed';
+    badge.className = provider.installed ? 'badge' : 'badge badge--off';
+    $<HTMLAnchorElement>('.detail__install').href = INSTALL[provider.id] ?? 'https://abhishek764.github.io/opensky/';
+    $('.sign-in').textContent = provider.sign_in;
+  }
+  renderNav();
+  say('');
+}
+
+async function load(): Promise<void> {
+  const loaded = (await api.request('settings.get')) as Settings;
+  settings = loaded;
+  const { config } = loaded;
+  speed.value = String(config.mouse_speed);
+  $('#speed_out').textContent = speedLabel(config.mouse_speed);
+  $<HTMLInputElement>('#confirm_all_actions').checked = config.confirm_all_actions;
+  $<HTMLInputElement>('#grab_selection').checked = config.grab_selection;
+  $('.hotkey__keys').textContent = loaded.hotkey.replace(/[<>]/g, '').split('+').filter(Boolean).map((k) => k[0].toUpperCase() + k.slice(1)).join(' + ');
+  select(loaded.providers.find((p) => p.id === config.provider) ?? loaded.providers[0]);
+  if (!loaded.ready) say('Pick a provider and save to get started.');
+}
+
+async function fetchModels(): Promise<void> {
+  say('Asking the provider for its models…');
+  try {
+    const models = (await api.request('models.list', {
+      provider: selected.id,
+      api_key: keyInput.value,
+      base_url: baseInput.value,
+    })) as string[];
+    const list = $<HTMLDataListElement>('#models');
+    list.replaceChildren(...models.map((id) => Object.assign(document.createElement('option'), { value: id })));
+    say(models.length ? `${models.length} models. Start typing to pick one.` : 'The provider listed no models.', models.length ? 'ok' : '');
+  } catch (error) {
+    say(`Could not list models: ${(error as Error).message}`, 'error');
+  }
+}
+
+async function save(): Promise<void> {
+  const button = $<HTMLButtonElement>('button[type="submit"]');
+  button.disabled = true;
+  say('Saving…');
+  try {
+    const result = (await api.request('settings.save', {
+      provider: selected.id,
+      model: modelInput.value,
+      base_url: baseInput.value,
+      api_key: keyInput.value,
+      mouse_speed: Number(speed.value),
+      confirm_all_actions: $<HTMLInputElement>('#confirm_all_actions').checked,
+      grab_selection: $<HTMLInputElement>('#grab_selection').checked,
+    })) as { ready: boolean };
+    await load();
+    say(
+      result.ready ? 'Saved. Press the hotkey and tell OpenSky what to do.' : selected.kind === 'plan' ? 'Saved. Install the tool and sign in, then it is ready.' : 'Saved, but this provider still needs a key.',
+      result.ready ? 'ok' : 'error',
+    );
+  } catch (error) {
+    say((error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'error');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+nav.addEventListener('click', (event) => {
+  const id = (event.target as HTMLElement).closest<HTMLElement>('.provider')?.dataset.id;
+  const provider = settings?.providers.find((p) => p.id === id);
+  if (provider) select(provider);
+});
+
+document.addEventListener('click', (event) => {
+  const action = (event.target as HTMLElement).closest<HTMLElement>('[data-action]')?.dataset.action;
+  if (!settings && action !== 'close') return;
+  if (action === 'fetch') void fetchModels();
+  if (action === 'close') api.ui('settings:close');
+  if (action === 'copy') void navigator.clipboard.writeText(selected.sign_in).then(() => say('Copied. Paste it in a terminal.', 'ok'));
+});
+
+speed.addEventListener('input', () => ($('#speed_out').textContent = speedLabel(Number(speed.value))));
+form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (settings) void save();
+});
+
+void load().catch((error) => say(`The engine is not answering: ${(error as Error).message}`, 'error'));
