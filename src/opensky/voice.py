@@ -15,9 +15,11 @@ import wave
 from typing import Callable
 
 SAMPLE_RATE = 16000
-SPEECH_LEVEL = 0.02  # RMS of a chunk, 0..1: above this someone is talking
+SPEECH_LEVEL = 0.02  # RMS of a chunk, 0..1: never call anything quieter speech
 QUIET_LEVEL = 0.012
-QUIET_SECONDS = 0.9  # this much quiet after speech ends the command
+SPEECH_OVER_NOISE = 2.5  # speech is this many times louder than the room
+QUIET_OVER_NOISE = 1.6  # and quiet is anything this close to the room's own noise
+QUIET_SECONDS = 0.8  # this much quiet after speech ends the sentence
 MAX_SECONDS = 20.0
 LOCAL_MODEL = "tiny.en"
 
@@ -29,6 +31,36 @@ def available() -> bool:
 
         return True
     except Exception:
+        return False
+
+
+class SilenceDetector:
+    """Says when a sentence has ended: speech, then QUIET_SECONDS of quiet.
+
+    Loud and quiet are judged against the room's own noise, tracked as it goes,
+    so a fan or traffic does not keep a sentence open until the time limit.
+    """
+
+    def __init__(self) -> None:
+        self.noise: float | None = None
+        self.heard = False
+        self.quiet_since: float | None = None
+
+    def feed(self, level: float, now: float) -> bool:
+        if self.noise is None:  # capped, in case the first sound is already the user talking
+            self.noise = min(level, QUIET_LEVEL)
+        speech = max(SPEECH_LEVEL, self.noise * SPEECH_OVER_NOISE)
+        quiet = max(QUIET_LEVEL, self.noise * QUIET_OVER_NOISE)
+        if level < speech:  # learn the room from everything that is not speech
+            rate = 0.3 if level < self.noise else 0.02
+            self.noise += (level - self.noise) * rate
+        if level > speech:
+            self.heard, self.quiet_since = True, None
+        elif self.heard and level < quiet:
+            self.quiet_since = self.quiet_since if self.quiet_since is not None else now
+            if now - self.quiet_since >= QUIET_SECONDS:
+                self.heard, self.quiet_since = False, None  # ready for the next sentence
+                return True
         return False
 
 
@@ -53,12 +85,13 @@ class Recorder:
         import sounddevice as sd
 
         self._chunks = []
-        started, heard, quiet_since, fired = time.monotonic(), False, None, False
+        detector = SilenceDetector()
+        started, fired = time.monotonic(), False
 
         def finish() -> None:
-            nonlocal fired, started, heard, quiet_since
+            nonlocal fired, started
             if continuous:  # listen for the next sentence
-                started, heard, quiet_since = time.monotonic(), False, None
+                started = time.monotonic()
             elif fired:
                 return
             fired = True
@@ -66,20 +99,13 @@ class Recorder:
                 threading.Thread(target=on_done, daemon=True).start()  # never stop the stream from its callback
 
         def callback(indata, frames, time_info, status):
-            nonlocal heard, quiet_since
             with self._lock:
                 self._chunks.append(indata.copy())
             level = float(np.sqrt(np.mean((indata.astype(np.float32) / 32768.0) ** 2)))
             if on_level is not None:
                 on_level(level)
             now = time.monotonic()
-            if level > SPEECH_LEVEL:
-                heard, quiet_since = True, None
-            elif heard and level < QUIET_LEVEL:
-                quiet_since = quiet_since or now
-                if now - quiet_since > QUIET_SECONDS:
-                    finish()
-            if now - started > MAX_SECONDS:
+            if detector.feed(level, now) or now - started > MAX_SECONDS:
                 finish()
 
         self._stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", callback=callback,

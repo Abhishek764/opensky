@@ -150,3 +150,33 @@ def test_take_hands_over_one_sentence_and_keeps_recording():
     with wave.open(io.BytesIO(rec.take())) as w:
         assert w.getnframes() == 1600
     assert rec._chunks == []  # the next sentence starts empty
+
+
+def _sentence_end(levels, step=0.05):
+    from opensky.voice import SilenceDetector
+
+    detector = SilenceDetector()
+    for i, level in enumerate(levels):
+        if detector.feed(level, i * step):
+            return round(i * step, 2)
+    return None
+
+
+def test_a_sentence_ends_soon_after_speech_in_a_quiet_room():
+    ended = _sentence_end([0.003] * 10 + [0.08] * 40 + [0.004] * 40)
+    assert ended is not None and ended < 2.5 + 1.0  # speech stops at 2.5 s
+
+
+def test_a_sentence_ends_in_a_noisy_room_too():
+    # fan or traffic noise around 0.02 RMS: above the old fixed quiet level
+    ended = _sentence_end([0.02, 0.025] * 10 + [0.12] * 40 + [0.022, 0.018] * 30)
+    assert ended is not None and ended < 3.0 + 1.0  # speech stops at 3.0 s
+
+
+def test_noise_alone_is_not_speech():
+    assert _sentence_end([0.02, 0.03, 0.025] * 100) is None
+
+
+def test_talking_from_the_first_moment_still_ends_the_sentence():
+    ended = _sentence_end([0.1] * 40 + [0.004] * 40)
+    assert ended is not None and ended < 2.0 + 1.0

@@ -17,6 +17,7 @@ import json
 import logging
 import sys
 import threading
+import time
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 from typing import Any, Callable
@@ -252,11 +253,14 @@ class Engine:
         threading.Thread(target=self._work, args=(text, context), daemon=True).start()
 
     def _work(self, text: str, context: dict) -> None:
+        started = time.monotonic()
+        log.info("task: %s", text)
         try:
             answer = self.agent.run(text, context)
         except Exception as e:
             log.exception("task failed")
             answer = f"Something went wrong: {e}"
+        log.info("answer after %.1f s: %s", time.monotonic() - started, answer)
         self.running = False
         self.emit({"type": "working", "on": False})
         self.emit({"type": "finished", "answer": answer})
@@ -327,6 +331,7 @@ class Engine:
             else:
                 self.emit({"type": "status", "text": "I didn't catch that"})
             return
+        log.info("heard: %s", text)
         self.emit({"type": "transcript", "text": text})
         self.run_task({"text": text})  # a new task, or a change to the running one
 
