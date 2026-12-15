@@ -9,6 +9,7 @@ actions per turn. That halves the round trips for most tasks.
 from __future__ import annotations
 
 import json
+import logging
 import queue
 import threading
 import time
@@ -34,6 +35,8 @@ How to work:
 - When the task is done, or you need the user, stop calling tools and reply in one or two short sentences."""
 
 TOOK_OVER = "Not run: the user took over the mouse and keyboard."
+
+log = logging.getLogger("opensky.agent")
 
 Confirm = Callable[[str], bool]
 OnEvent = Callable[[str, str], None]
@@ -156,17 +159,25 @@ class Agent:
             self.on_event("status", "Stopped")
             return "Stopped."
 
+    def _log_step(self, step: int, model: float, actions: float, settle: float, screenshot: float) -> None:
+        log.info(
+            "step %d: model %.2f s, actions %.2f s, settle %.2f s, screenshot %.2f s",
+            step, model, actions, settle, screenshot,
+        )
+
     def _loop(self) -> str:
-        for _ in range(self.max_steps):
+        for step in range(1, self.max_steps + 1):
             self._check_stop()
             self._catch_up()
             self._prune_images()
             self.on_event("status", "Thinking…")
+            started = self.clock()
             resp = self.client.chat.completions.create(
                 model=self.model,
                 messages=self.messages,
                 tools=self.toolbox.schemas(),
             )
+            model_time = self.clock() - started
             self._check_stop()
             msg = resp.choices[0].message
             calls = list(msg.tool_calls or [])
@@ -185,10 +196,12 @@ class Agent:
             if msg.content and calls:
                 self.on_event("assistant", msg.content)
             if not calls:
+                self._log_step(step, model_time, 0.0, 0.0, 0.0)
                 answer = (msg.content or "").strip() or "Done."
                 self.on_event("answer", answer)
                 return answer
 
+            started = self.clock()
             acted, all_ok = False, True
             shots = []
             for call in calls:
@@ -203,15 +216,23 @@ class Agent:
                 if result.screenshot is not None:
                     shots.append(result.screenshot)
                 self._tool_reply(call.id, result.text)
+            actions_time = self.clock() - started
 
             if getattr(msg, "done", False) and all_ok:  # the model said these calls finish it: no checking turn
+                self._log_step(step, model_time, actions_time, 0.0, 0.0)
                 answer = (msg.content or "").strip() or "Done."
                 self.on_event("answer", answer)
                 return answer
+            settle_time = screenshot_time = 0.0
             if acted and not self._held():
+                started = self.clock()
                 self.toolbox.sleep(self.settle_seconds)
+                settle_time = self.clock() - started
                 self._check_stop()
+                started = self.clock()
                 shots.append(self.toolbox.look())
+                screenshot_time = self.clock() - started
+            self._log_step(step, model_time, actions_time, settle_time, screenshot_time)
             if not self._held():
                 for shot in shots[-1:]:
                     self.messages.append(self._image_message("Screen now", shot))
