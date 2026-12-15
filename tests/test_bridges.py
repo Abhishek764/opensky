@@ -84,6 +84,14 @@ def test_a_cli_that_fails_quietly_is_an_error_not_a_finished_task(executor):
         agent.run("open my email")
 
 
+def test_a_cli_that_writes_its_answer_to_a_file_may_print_nothing(executor):
+    answer = json.dumps({"say": "All set.", "calls": []})
+    script = f"open('reply.txt', 'w').write({answer!r})"
+    backend = replace(BACKENDS["chatgpt"], argv=lambda *_: [sys.executable, "-c", script])
+    agent = Agent(CliClient(backend), None, ToolBox(executor, capture=make_shot, sleep=lambda s: None))
+    assert agent.run("hello") == "All set."
+
+
 def test_subscription_provider_needs_no_key_or_model():
     cfg = Config(provider="chatgpt")
     _, model, _ = cfg.resolve()

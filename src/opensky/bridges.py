@@ -233,7 +233,8 @@ def run_cli(argv: list[str], stdin: str, cwd: Path, timeout: float = 120) -> str
         raise RuntimeError(f"{Path(argv[0]).stem} gave no answer in {timeout:.0f} s") from None
     if proc.returncode != 0:
         raise RuntimeError(f"{argv[0]} failed ({proc.returncode}): {_last_lines(proc.stderr or proc.stdout)}")
-    if not proc.stdout.strip():
+    reply_file = cwd / "reply.txt"  # some CLIs write the answer here and leave stdout empty
+    if not proc.stdout.strip() and not (reply_file.exists() and reply_file.read_text(encoding="utf-8").strip()):
         # OpenCode exits with 0 when its sign-in has expired; an empty reply would pass for a finished task.
         raise RuntimeError(f"{Path(argv[0]).stem} gave no answer: {_last_lines(proc.stderr) or 'it printed nothing'}")
     return proc.stdout
