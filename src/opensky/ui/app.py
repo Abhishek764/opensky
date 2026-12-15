@@ -91,6 +91,8 @@ class OpenSkyApp:
             overlay=SignalOverlay(self.bridge),
         )
         self.speaker = make_speaker(cfg)
+        if self.speaker is not None and self.recorder is not None:
+            self.recorder.deaf = lambda: self.speaker.speaking
         self.captions: list[str] = []  # spoken so far in this task
         self.failed = False
         self.agent: Agent | None = None
@@ -233,7 +235,8 @@ class OpenSkyApp:
         return self.speaker is not None and self.cfg.speak_captions
 
     def _speak(self, caption: str) -> None:
-        if self._speaks:
+        stopped = self.agent is not None and self.agent.stop_event.is_set()
+        if self._speaks and not stopped:
             self.captions.append(caption)
             self.speaker.say(caption)
 

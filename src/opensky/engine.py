@@ -232,6 +232,8 @@ class Engine:
             setattr(cfg, name, value)
         if self.speaker is not None:
             self.speaker.voice = cfg.speaker_voice
+            if not cfg.speak_captions:
+                self.hush()
         key = (msg.get("api_key") or "").strip()
         if key and provider in PRESETS:
             secrets.set_key(provider, key)
@@ -302,7 +304,7 @@ class Engine:
         self.running = False
         self.emit({"type": "working", "on": False})
         self.emit({"type": "finished", "answer": answer})
-        if self.speaks and not failed and not agent.stop_event.is_set():
+        if self.speaks and not failed and not self.running and not agent.stop_event.is_set():
             last = closing_caption(answer, self.captions)
             if last:
                 self.emit({"type": "overlay", "op": "say", "args": {"text": last}})
@@ -313,7 +315,8 @@ class Engine:
         return self.speaker is not None and self.cfg.speak_captions
 
     def speak(self, caption: str) -> None:
-        if self.speaks:
+        stopped = self.agent is not None and self.agent.stop_event.is_set()
+        if self.speaks and not stopped:
             self.captions.append(caption)
             self.speaker.say(caption)
 
@@ -323,7 +326,7 @@ class Engine:
         if self.speaker is not None:
             self.speaker.preview(voice, lambda state: self.emit({"type": "preview", "voice": voice, "state": state}))
 
-    def hush(self) -> None:
+    def hush(self, _msg: dict | None = None) -> None:
         if self.speaker is not None:
             self.speaker.hush()
 
@@ -385,6 +388,7 @@ class Engine:
 
     def voice_stop(self, msg: dict) -> None:
         """Stop listening; transcribe and run the last words, unless the user cancelled."""
+        self.hush()
         self.muted = True
         if not self.recording:
             return
@@ -497,6 +501,7 @@ COMMANDS: dict[str, Callable[[Engine, dict], Any]] = {
     "voice.start": Engine.voice_start,
     "voice.stop": Engine.voice_stop,
     "voice.preview": Engine.preview_voice,
+    "voice.hush": Engine.hush,
 }
 
 

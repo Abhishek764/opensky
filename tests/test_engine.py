@@ -468,6 +468,13 @@ def test_no_with_a_correction_denies_and_passes_the_correction_on():
     assert "write to Alex" in json.dumps(shell.client.requests[1]["messages"])
 
 
+def _until(condition, timeout=5):
+    end = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < end, "timed out"
+        time.sleep(0.005)
+
+
 class FakeSpeaker:
     def __init__(self):
         self.said, self.hushed, self.speaking, self.voice = [], 0, False, "alba"
@@ -553,6 +560,26 @@ def test_talking_to_opensky_hushes_it():
     assert speaker.hushed == 1
     shell.send(type="task.run", text="hello")
     assert speaker.hushed == 2
+
+
+def test_muting_the_microphone_or_turning_captions_off_hushes_it_too():
+    shell, speaker = talking()
+    shell.send(type="voice.stop", cancel=True)
+    assert speaker.hushed == 1
+    shell.send(type="settings.save", provider="openai", speak_captions=False)
+    assert speaker.hushed == 2
+    shell.send(type="voice.hush")  # the settings window closed during a preview
+    assert speaker.hushed == 3
+
+
+def test_a_caption_that_comes_after_stop_is_not_spoken():
+    shell, speaker = talking([reply("Hi.")])
+    shell.send(type="task.run", text="hello")
+    shell.next("finished")
+    _until(lambda: speaker.said == ["Hi."])
+    shell.engine.agent.stop()
+    shell.engine.on_agent_event("assistant", "One more thing.")
+    assert speaker.said == ["Hi."]
 
 
 def test_a_voice_can_be_heard_and_chosen_in_settings():

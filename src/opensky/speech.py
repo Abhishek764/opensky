@@ -47,7 +47,7 @@ def spoken(text: str) -> str:
     text = _EMPHASIS.sub("", _MARKS.sub("", _URL.sub("a link", text)))
     text = re.sub(r"\n\s*\n", "\n", text).strip()
     letters = [c for c in text if c.isalpha()]
-    if not letters or sum(c.isascii() for c in letters) < 0.8 * len(letters):  # the voice only speaks English
+    if not letters or sum(c.isascii() for c in letters) < 0.8 * len(letters):  # the voice speaks English; it can't read other scripts
         return ""
     if len(text) > MAX_SPOKEN:
         cut = text[:MAX_SPOKEN]

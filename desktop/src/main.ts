@@ -236,7 +236,10 @@ function openSettings(): void {
     'settings',
   );
   settings.once('ready-to-show', () => settings?.show());
-  settings.on('closed', () => (settings = null));
+  settings.on('closed', () => {
+    settings = null;
+    if (!quitting) engine.send('voice.hush'); // a voice being tried out stops with the window
+  });
 }
 
 function createTray(): void {

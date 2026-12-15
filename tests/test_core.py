@@ -1,5 +1,5 @@
 import json
-import time
+import threading
 
 import pytest
 from PIL import Image
@@ -197,8 +197,8 @@ def test_the_microphone_does_not_take_opensky_s_own_voice_for_the_user():
     from opensky.voice import Recorder
 
     loud, quiet = np.full((800, 1), 8000, dtype="int16"), np.zeros((800, 1), dtype="int16")
-    rec, done = Recorder(), []
-    rec._arm(None, lambda: done.append(True), True, None, 0.0)
+    rec, done = Recorder(), threading.Event()
+    rec._arm(None, done.set, True, None, 0.0)
     speaking = [True]
     rec.deaf = lambda: speaking[0]
     now = 0.0
@@ -210,13 +210,11 @@ def test_the_microphone_does_not_take_opensky_s_own_voice_for_the_user():
     for block in [quiet] * 40:
         now += 0.05
         rec._chunk(block, now)
-    time.sleep(0.05)
-    assert done == []  # its last words are not finished as a sentence of the user's
+    assert not done.wait(0.05)  # its last words are not finished as a sentence of the user's
     for block in [loud] * 20 + [quiet] * 40:
         now += 0.05
         rec._chunk(block, now)
-    time.sleep(0.05)
-    assert done == [True]
+    assert done.wait(5)
 
 
 def _sentence_end(levels, step=0.05):
