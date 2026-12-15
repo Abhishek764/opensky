@@ -16,8 +16,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install Inno Setup
-        run: choco install innosetup --version=6.4.3 --no-progress -y
+      - name: Check Inno Setup (preinstalled on GitHub's Windows images)
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { throw "Inno Setup 6 not found" }
       - name: Build app and installer
         shell: pwsh
         run: ./packaging/build_windows.ps1
