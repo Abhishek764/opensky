@@ -39,6 +39,8 @@ class Overlay(QWidget):
         self.items: list[dict] = []
         self.caption: tuple[str, float] | None = None
         self.working = False
+        self.caption_bg = QColor(12, 14, 28, 225)
+        self.caption_fg = QColor("white")
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.timer.start(33)
@@ -71,6 +73,14 @@ class Overlay(QWidget):
 
     def say(self, text: str) -> None:
         self.caption = (text, time.monotonic())
+
+    def style(self, background: str | None, color: str | None) -> None:
+        if background and QColor(background).isValid():
+            bg = QColor(background)
+            bg.setAlpha(235)
+            self.caption_bg = bg
+        if color and QColor(color).isValid():
+            self.caption_fg = QColor(color)
 
     def clear(self) -> None:
         self.items.clear()
@@ -205,7 +215,7 @@ class Overlay(QWidget):
         w, h = rect.width() + 40, rect.height() + 24
         box = QRectF((self.width() - w) / 2, self.height() - h - 70, w, h)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(12, 14, 28, 225))
+        p.setBrush(self.caption_bg)
         p.drawRoundedRect(box, 16, 16)
-        p.setPen(QColor("white"))
+        p.setPen(self.caption_fg)
         p.drawText(box.adjusted(20, 12, -20, -12), Qt.TextWordWrap | Qt.AlignCenter, text)

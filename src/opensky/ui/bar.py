@@ -40,6 +40,7 @@ class CommandBar(QWidget):
     mic_clicked = Signal()
     confirm_answer = Signal(bool)
     new_chat = Signal()
+    settings_clicked = Signal()
 
     def __init__(self, voice_enabled: bool) -> None:
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
@@ -78,7 +79,10 @@ class CommandBar(QWidget):
         reset = QPushButton("＋")
         reset.setToolTip("New conversation")
         reset.clicked.connect(self.new_chat)
-        for w in (logo, self.input, self.mic, self.send, self.stop, reset):
+        gear = QPushButton("⚙")
+        gear.setToolTip("Settings: provider, model, API key")
+        gear.clicked.connect(self.settings_clicked)
+        for w in (logo, self.input, self.mic, self.send, self.stop, reset, gear):
             row.addWidget(w)
         row.setStretch(1, 1)
         lay.addLayout(row)

@@ -28,7 +28,10 @@ def _cmd_run(args) -> int:
     from opensky.screen import capture, enable_dpi_awareness
     from opensky.tools import ToolBox
 
+    from opensky.logs import setup_logging
+
     enable_dpi_awareness()
+    setup_logging()
     cfg = load_config()
     _, model, _ = cfg.resolve()
 
@@ -98,8 +101,8 @@ def _cmd_doctor(args) -> int:
     except ValueError as e:
         print(f"FAIL  config: {e}")
         return 1
-    print(f"OpenSky {__version__}  ·  config: {config_file()}")
-    print(f"Provider {cfg.provider} · model {model} · {base}")
+    print(f"OpenSky {__version__}  |  config: {config_file()}")
+    print(f"Provider {cfg.provider} | model {model} | {base}")
 
     def screen():
         from opensky.screen import capture, enable_dpi_awareness

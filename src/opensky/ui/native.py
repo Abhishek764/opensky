@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 
 WDA_EXCLUDEFROMCAPTURE = 0x11
@@ -14,7 +15,7 @@ def exclude_from_capture(widget) -> None:
     can appear in screenshots; they sit at the screen edge and the prompt tells
     the model to ignore them.
     """
-    if sys.platform != "win32":
+    if sys.platform != "win32" or os.environ.get("OPENSKY_SHOW_IN_CAPTURE"):
         return
     import ctypes
 

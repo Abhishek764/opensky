@@ -82,7 +82,8 @@ def draw_grid(image: Image.Image, step: int = 100) -> Image.Image:
 def capture(max_width: int = 1280, grid: bool = True) -> Screenshot:
     import mss
 
-    with mss.mss() as sct:
+    factory = getattr(mss, "MSS", None) or mss.mss  # mss >= 10 renamed the class
+    with factory() as sct:
         # monitors[0] is the union of all screens; [1] is the primary one.
         mon = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
         raw = sct.grab(mon)

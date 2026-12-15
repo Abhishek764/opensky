@@ -12,6 +12,9 @@ import threading
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication
 
+import logging
+
+from opensky import __version__
 from opensky import context as ctx
 from opensky import voice
 from opensky.actions import Executor
@@ -23,8 +26,15 @@ from opensky.screen import capture
 from opensky.tools import ToolBox
 from opensky.ui.bar import CommandBar
 from opensky.ui.overlay import Overlay
+from opensky.logs import setup_logging
+from opensky.ui.settings import SettingsDialog
+from opensky.ui.single import InstanceServer, notify_running
+from opensky.ui.tray import app_icon, make_tray
+
+log = logging.getLogger("opensky.app")
 
 CONFIRM_TIMEOUT = 120
+LOCAL_PROVIDERS = ("ollama", "lmstudio")
 
 
 class Bridge(QObject):
@@ -59,6 +69,9 @@ class SignalOverlay:
     def pulse(self, x, y):
         self.bridge.overlay.emit("pulse", (x, y))
 
+    def style(self, background, color):
+        self.bridge.overlay.emit("style", (background, color))
+
 
 class OpenSkyApp:
     def __init__(self, cfg: Config) -> None:
@@ -71,23 +84,13 @@ class OpenSkyApp:
         self.bar = CommandBar(voice_enabled=voice.available())
         self.recorder = voice.Recorder() if voice.available() else None
 
-        _, model, _ = cfg.resolve()
         self.toolbox = ToolBox(
             self.executor,
-            capture=lambda: capture(cfg.screenshot_max_width, cfg.grid),
+            capture=lambda: capture(self.cfg.screenshot_max_width, self.cfg.grid),
             overlay=SignalOverlay(self.bridge),
         )
-        self.agent = Agent(
-            make_client(cfg),
-            model,
-            self.toolbox,
-            max_steps=cfg.max_steps,
-            keep_screenshots=cfg.keep_screenshots,
-            settle_seconds=cfg.settle_seconds,
-            confirm=self._confirm,
-            confirm_all=cfg.confirm_all_actions,
-            on_event=lambda kind, text: self.bridge.event.emit(kind, text),
-        )
+        self.agent: Agent | None = None
+        self.settings_open = False
         self.monitor = InputMonitor(
             cfg.hotkey,
             self.executor,
@@ -115,6 +118,59 @@ class OpenSkyApp:
         self.bar.confirm_answer.connect(self._on_confirm_answer)
         self.bar.mic_clicked.connect(self._toggle_mic)
         self.bar.new_chat.connect(self._new_chat)
+        self.bar.settings_clicked.connect(self.open_settings)
+        self.tray = make_tray(self.bar, self._open_bar, self.open_settings, self.quit)
+
+    # -- setup -----------------------------------------------------------------
+
+    def _ready(self) -> bool:
+        """True when a provider, model and (for hosted providers) a key are set."""
+        try:
+            _, _, key = self.cfg.resolve()
+        except ValueError:
+            return False
+        return key != "not-needed" or self.cfg.provider in LOCAL_PROVIDERS or bool(self.cfg.base_url)
+
+    def _build_agent(self) -> None:
+        _, model, _ = self.cfg.resolve()
+        history = self.agent.messages if self.agent else None
+        self.executor.mouse_speed = self.cfg.mouse_speed
+        self.agent = Agent(
+            make_client(self.cfg),
+            model,
+            self.toolbox,
+            max_steps=self.cfg.max_steps,
+            keep_screenshots=self.cfg.keep_screenshots,
+            settle_seconds=self.cfg.settle_seconds,
+            confirm=self._confirm,
+            confirm_all=self.cfg.confirm_all_actions,
+            on_event=lambda kind, text: self.bridge.event.emit(kind, text),
+        )
+        if history:
+            self.agent.messages = history
+
+    def open_settings(self) -> None:
+        if self.running or self.settings_open:
+            return
+        self.settings_open = True
+        try:
+            dialog = SettingsDialog(self.cfg)
+            dialog.setWindowIcon(app_icon())
+            if dialog.exec():
+                self.agent = None  # rebuilt with the new provider on next task
+                self.bar.set_status("Settings saved · Ready" if self._ready() else "Add an API key in Settings")
+        finally:
+            self.settings_open = False
+
+    def _open_bar(self) -> None:
+        if not self.running:
+            self._summon({})
+
+    def quit(self) -> None:
+        if self.agent:
+            self.agent.stop()
+        self.monitor.stop()
+        self.qt.quit()
 
     # -- summon / stop ---------------------------------------------------------
 
@@ -147,7 +203,7 @@ class OpenSkyApp:
             self.bar.hide()
 
     def _stop(self, why: str) -> None:
-        if not self.running:
+        if not self.running or self.agent is None:
             return
         self.agent.stop()
         self._confirm_ok = False
@@ -156,7 +212,7 @@ class OpenSkyApp:
         self.overlay.say(why)
 
     def _new_chat(self) -> None:
-        if not self.running:
+        if not self.running and self.agent:
             self.agent.reset()
             self.overlay.clear()
             self.bar.show_answer("")
@@ -167,6 +223,17 @@ class OpenSkyApp:
     def _start(self, text: str) -> None:
         if self.running:
             return
+        if not self._ready():
+            self.bar.set_status("Add your API key first")
+            self.open_settings()
+            if not self._ready():
+                return
+        if self.agent is None:
+            try:
+                self._build_agent()
+            except Exception as e:
+                self.bar.set_status(f"Can't start: {e}")
+                return
         self.running = True
         self.bar.set_running(True)
         self.overlay.clear()
@@ -189,6 +256,7 @@ class OpenSkyApp:
         threading.Thread(target=work, daemon=True).start()
 
     def _on_event(self, kind: str, text: str) -> None:
+        log.info("%s: %s", kind, text[:300])
         if kind == "tool":
             self.bar.set_status(f"→ {text[:110]}")
         elif kind in ("status", "error"):
@@ -214,7 +282,7 @@ class OpenSkyApp:
         self._confirm_ok = False
         self.bridge.confirm_request.emit(description)
         self._confirm_event.wait(CONFIRM_TIMEOUT)
-        ok = self._confirm_ok and not self.agent.stop_event.is_set()
+        ok = self._confirm_ok and not (self.agent and self.agent.stop_event.is_set())
         if ok:
             ctx.focus_handle(handle)
             self.monitor.arm()
@@ -258,13 +326,28 @@ class OpenSkyApp:
     # -- main --------------------------------------------------------------------
 
     def exec(self) -> int:
+        self.qt.setApplicationName("OpenSky")
+        self.qt.setWindowIcon(app_icon())
         self.monitor.start()
         self.overlay.show()
         self.bar.summon(None)
+        if not self._ready():
+            self.bar.set_status("Welcome! Paste your API key to get started")
+            self.open_settings()
         return self.qt.exec()
 
 
 def run_app(cfg: Config) -> int:
+    path = setup_logging()
+    log.info("OpenSky %s starting, log at %s", __version__, path)
     # Qt makes the process per-monitor DPI aware itself; capture, input and
     # drawing then all agree on physical pixels.
-    return OpenSkyApp(cfg).exec()
+    QApplication.instance() or QApplication(sys.argv)
+    if notify_running():
+        log.info("Already running; asked the running instance to show itself")
+        return 0
+    app = OpenSkyApp(cfg)
+    server = InstanceServer()
+    server.show_requested.connect(app._open_bar)
+    app.instance_server = server
+    return app.exec()

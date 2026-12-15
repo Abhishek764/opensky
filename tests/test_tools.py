@@ -55,3 +55,15 @@ def test_wait_is_capped(executor):
     b = ToolBox(executor, capture=make_shot, sleep=slept.append)
     b.call("wait", {"seconds": 999})
     assert slept == [10]
+
+
+def test_style_captions(executor):
+    calls = []
+
+    class Ov:
+        def style(self, background, color):
+            calls.append((background, color))
+
+    b = ToolBox(executor, capture=make_shot, overlay=Ov(), sleep=lambda s: None)
+    assert not b.call("style_captions", {"background": "yellow", "color": "black"}).acted
+    assert calls == [("yellow", "black")]

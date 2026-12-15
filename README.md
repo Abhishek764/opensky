@@ -184,15 +184,13 @@ pip install -e ".[dev,voice]"
 pytest
 ```
 
-## Acknowledgements
+## Built on
 
-- [saadkamal/opensky](https://github.com/saadkamal/opensky), an Electron
-  project with the same goal, whose public write-ups on latency informed some
-  of the choices here. This repository is a separate implementation.
-- [pyautogui](https://github.com/asweigart/pyautogui),
-  [mss](https://github.com/BoboTiG/python-mss),
-  [pynput](https://github.com/moses-palmer/pynput) and
-  [Qt for Python](https://doc.qt.io/qtforpython-6/).
+[Qt for Python](https://doc.qt.io/qtforpython-6/) ·
+[pyautogui](https://github.com/asweigart/pyautogui) ·
+[mss](https://github.com/BoboTiG/python-mss) ·
+[pynput](https://github.com/moses-palmer/pynput) ·
+[keyring](https://github.com/jaraco/keyring)
 
 ## License
 

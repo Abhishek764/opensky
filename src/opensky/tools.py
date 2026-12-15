@@ -17,6 +17,7 @@ class Overlay(Protocol):
     def say(self, text: str) -> None: ...
     def clear(self) -> None: ...
     def pulse(self, x: int, y: int) -> None: ...
+    def style(self, background: str | None, color: str | None) -> None: ...
 
 
 class NullOverlay:
@@ -25,6 +26,7 @@ class NullOverlay:
     def say(self, text): pass
     def clear(self): pass
     def pulse(self, x, y): pass
+    def style(self, background, color): pass
 
 
 @dataclass
@@ -108,6 +110,14 @@ SCHEMAS: list[dict] = [
     ),
     _fn("say", "Show a short caption on screen for the user.", {"text": {"type": "string"}}, ["text"]),
     _fn("clear_annotations", "Remove everything drawn on the overlay.", {}),
+    _fn(
+        "style_captions",
+        "Change how on-screen captions look when the user asks, e.g. a yellow background.",
+        {
+            "background": {"type": "string", "description": "CSS color, e.g. #ffd400 or 'navy'"},
+            "color": {"type": "string", "description": "text CSS color"},
+        },
+    ),
 ]
 
 TOOL_NAMES = {s["function"]["name"] for s in SCHEMAS}
@@ -217,5 +227,9 @@ class ToolBox:
         if name == "clear_annotations":
             ov.clear()
             return ToolResult("Cleared.")
+
+        if name == "style_captions":
+            ov.style(args.get("background"), args.get("color"))
+            return ToolResult("Caption style updated.")
 
         return ToolResult(f"Unhandled tool {name!r}.")

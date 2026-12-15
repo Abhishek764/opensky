@@ -4,7 +4,7 @@ import pytest
 from PIL import Image
 
 from opensky.actions import Executor, normalize_keys
-from opensky.config import Config, load_config, save_config
+from opensky.config import PRESETS, Config, load_config, save_config
 from opensky.safety import describe, needs_review
 from opensky.screen import Screenshot, draw_grid, fit
 from opensky.voice import to_wav
@@ -110,10 +110,18 @@ def test_resolve_uses_env(monkeypatch):
     assert base.startswith("https://api.openai.com") and model and key == "sk-env"
 
 
-def test_resolve_requires_model_when_preset_has_none():
+def test_resolve_requires_model_when_preset_has_none(monkeypatch):
+    monkeypatch.setitem(PRESETS, "bare", ("http://localhost:9999/v1", "", None))
     with pytest.raises(ValueError):
-        Config(provider="anthropic").resolve()
-    assert Config(provider="anthropic", model="some-model").resolve()[1] == "some-model"
+        Config(provider="bare").resolve()
+    assert Config(provider="bare", model="some-model").resolve()[1] == "some-model"
+
+
+def test_keychain_key_used_when_no_env(monkeypatch, no_keychain):
+    for var in ("OPENSKY_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    no_keychain["gemini"] = "from-keychain"
+    assert Config(provider="gemini").resolve()[2] == "from-keychain"
 
 
 def test_local_provider_needs_no_key(monkeypatch):

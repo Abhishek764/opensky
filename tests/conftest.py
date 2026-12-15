@@ -78,6 +78,15 @@ class FakeClient:
         return self.replies.pop(0)
 
 
+@pytest.fixture(autouse=True)
+def no_keychain(monkeypatch):
+    """Tests must not read or write the developer's real OS keychain."""
+    store = {}
+    monkeypatch.setattr("opensky.secrets.get_key", lambda name: store.get(name))
+    monkeypatch.setattr("opensky.secrets.set_key", lambda name, key: store.__setitem__(name, key) or True)
+    return store
+
+
 @pytest.fixture
 def executor():
     return FakeExecutor()

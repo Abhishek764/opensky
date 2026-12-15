@@ -19,7 +19,7 @@ def config_file() -> Path:
 # provider -> (base_url, default model, env var holding the API key)
 PRESETS: dict[str, tuple[str, str, str | None]] = {
     "openai": ("https://api.openai.com/v1", "gpt-4.1", "OPENAI_API_KEY"),
-    "anthropic": ("https://api.anthropic.com/v1/", "", "ANTHROPIC_API_KEY"),
+    "anthropic": ("https://api.anthropic.com/v1/", "claude-sonnet-5-5", "ANTHROPIC_API_KEY"),
     "gemini": (
         "https://generativelanguage.googleapis.com/v1beta/openai/",
         "gemini-2.5-flash",
@@ -61,6 +61,7 @@ class Config:
             self.api_key
             or os.environ.get("OPENSKY_API_KEY")
             or (os.environ.get(env) if env else None)
+            or _keychain(self.provider)
             or "not-needed"
         )
         model = self.model or model
@@ -70,7 +71,13 @@ class Config:
 
     def resolve_stt(self) -> tuple[str, str]:
         base, _, key = self.resolve()
-        return self.stt_base_url or base, self.stt_api_key or key
+        return self.stt_base_url or base, self.stt_api_key or _keychain("stt") or key
+
+
+def _keychain(name: str) -> str | None:
+    from opensky.secrets import get_key
+
+    return get_key(name)
 
 
 _ENV_OVERRIDES = {
