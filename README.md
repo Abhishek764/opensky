@@ -60,10 +60,24 @@ Full comparison with Skydive: [docs/SKYDIVE.md](docs/SKYDIVE.md).
 
 ## Download
 
-**Windows:** grab `OpenSky-<version>-Setup.exe` from the
-[latest release](https://github.com/Abhishek764/opensky/releases/latest), run it,
-and OpenSky opens its settings so you can paste an API key. A portable zip is
-there too. macOS and Linux: run from source below for now.
+**Windows:** grab `OpenSkySetup.exe` from the
+[latest release](https://github.com/Abhishek764/opensky/releases/latest) and run
+it. OpenSky installs for your user (no admin prompt), starts listening, and
+starts with Windows from then on (switch that off in the tray menu). Pick a
+model in Settings the first time. A portable zip is there too. macOS and Linux:
+run from source below for now.
+
+The installer is not code-signed yet, so Windows SmartScreen may say "Windows
+protected your PC" the first time: choose **More info**, then **Run anyway**.
+Microsoft Defender finds no threats in it. Each release lists the SHA-256 of the
+installer so you can check your download.
+
+To build the installer yourself:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\build_engine.ps1   # the Python engine, as plain files
+cd desktop; npm run make                                              # out\make\squirrel.windows\x64\OpenSkySetup.exe
+```
 
 ## Quick start (from source)
 
