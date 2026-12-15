@@ -55,6 +55,8 @@ class Config:
     grab_selection: bool = True
     wake_word: bool = False  # True: with no task running, act only on sentences that start with "Sky"
     instructions: str = ""  # the user's own rules, added to every task
+    speak_captions: bool = True  # say on-screen captions out loud, when the speak extra is installed
+    speaker_voice: str = "alba"  # a Pocket TTS voice; Settings lists them
 
     stt_model: str = "whisper-1"
     stt_base_url: str | None = None

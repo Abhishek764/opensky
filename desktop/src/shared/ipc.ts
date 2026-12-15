@@ -9,7 +9,7 @@ export const CHANNELS = {
 } as const;
 
 export const ENGINE_REQUESTS = ['hello', 'settings.get', 'settings.save', 'models.list'] as const;
-export const ENGINE_COMMANDS = ['task.run', 'task.stop', 'task.confirm', 'chat.new', 'voice.start', 'voice.stop'] as const;
+export const ENGINE_COMMANDS = ['task.run', 'task.stop', 'task.confirm', 'chat.new', 'voice.start', 'voice.stop', 'voice.preview'] as const;
 export const UI_ACTIONS = ['bar:show', 'bar:hide', 'settings:open', 'settings:close'] as const;
 export const BAR_MODES = ['idle', 'working', 'confirm', 'done'] as const;
 
@@ -43,8 +43,12 @@ export interface Settings {
     grab_selection: boolean;
     wake_word: boolean;
     instructions: string;
+    speak_captions: boolean;
+    speaker_voice: string;
   };
   hotkey: string;
+  can_speak: boolean;
+  voices: string[];
   providers: Provider[];
   ready: boolean;
 }

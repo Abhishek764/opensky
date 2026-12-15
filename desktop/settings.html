@@ -70,6 +70,14 @@
           <span class="field__help">Click the box, then press the keys you want. Press it again, or <kbd>Esc</kbd> twice, to stop a task. Use your mouse or keyboard and OpenSky pauses until you are done.</span>
         </label>
 
+        <h2 class="behaviour">Voice</h2>
+        <label class="check"><input id="speak_captions" type="checkbox" /> Say captions out loud</label>
+        <p class="field__help" id="speak_missing" hidden>Install the voice first: <code>pip install "opensky[speak]"</code>, then restart OpenSky.</p>
+        <fieldset class="voices">
+          <legend class="field__label">Click a name to hear it</legend>
+          <div class="voices__list"></div>
+        </fieldset>
+
         <h2 class="behaviour">Your instructions</h2>
         <label class="field">
           <span class="field__label">Rules OpenSky follows on every task</span>

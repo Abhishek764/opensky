@@ -22,7 +22,8 @@ class Shell:
         cfg = cfg or Config(provider="openai", model="m", api_key="sk-test", confirm_all_actions=confirm_all)
 
         def make_agent(engine):
-            box = ToolBox(self.executor, capture=make_shot, overlay=JsonOverlay(engine.emit), sleep=lambda s: None)
+            box = ToolBox(self.executor, capture=make_shot, overlay=JsonOverlay(engine.emit, engine.speak),
+                          sleep=lambda s: None)
             return Agent(self.client, "m", box, settle_seconds=0, confirm=engine.ask,
                          confirm_all=engine.cfg.confirm_all_actions, on_event=engine.on_agent_event)
 
@@ -465,3 +466,119 @@ def test_no_with_a_correction_denies_and_passes_the_correction_on():
     assert shell.next("finished")["answer"] == "Wrote to Alex instead."
     assert shell.executor.calls == []
     assert "write to Alex" in json.dumps(shell.client.requests[1]["messages"])
+
+
+class FakeSpeaker:
+    def __init__(self):
+        self.said, self.hushed, self.speaking, self.voice = [], 0, False, "alba"
+
+    def preview(self, voice, on_state):
+        for state in ("loading", "speaking", "done"):
+            on_state(state)
+
+    def say(self, text):
+        self.said.append(text)
+
+    def hush(self):
+        self.hushed += 1
+
+
+def talking(replies=(), **cfg):
+    shell = Shell(replies, cfg=Config(provider="openai", model="m", api_key="sk-test", **cfg))
+    shell.engine.speaker = FakeSpeaker()
+    return shell, shell.engine.speaker
+
+
+def captioned(answer="Done."):
+    """The model shows a caption, then says something along with its next action, then answers."""
+    return [reply(calls=[tool_call("1", "say", json.dumps({"text": "Opening your mail."}))]),
+            reply("Now the newest one.", calls=[tool_call("2", "press_keys", json.dumps({"keys": ["enter"]}))]),
+            reply(answer)]
+
+
+def test_captions_are_spoken_and_a_bare_done_after_them_is_not():
+    shell, speaker = talking(captioned("Done."))
+    shell.send(type="task.run", text="open my newest mail")
+    assert shell.next("finished")["answer"] == "Done."
+    time.sleep(0.05)
+    assert speaker.said == ["Opening your mail.", "Now the newest one."]
+
+
+def test_an_answer_is_shown_at_the_bottom_and_spoken():
+    shell, speaker = talking([reply("I've opened Excel for you."), reply("It is empty.")])
+    for task, answer in (("open excel", "I've opened Excel for you."), ("what is in it", "It is empty.")):
+        shell.send(type="task.run", text=task)
+        shell.next("finished")
+        assert shell.next("overlay") == {"type": "overlay", "op": "say", "args": {"text": answer}}
+        end = time.monotonic() + 5  # it is said right after it is shown
+        while speaker.said[-1:] != [answer] and time.monotonic() < end:
+            time.sleep(0.005)
+        assert speaker.said[-1] == answer
+
+
+def test_errors_and_a_stopped_task_are_not_spoken():
+    shell, speaker = talking([])  # no reply left: the client raises
+    shell.send(type="task.run", text="hello")
+    assert "went wrong" in shell.next("finished")["answer"]
+    shell, stopped = talking([reply(calls=[tool_call("1", "type_text", json.dumps({"text": "hi"}))])],
+                             confirm_all_actions=True)
+    shell.send(type="task.run", text="type hi")
+    shell.next("confirm")
+    shell.send(type="task.stop")
+    shell.next("finished")
+    time.sleep(0.05)
+    assert speaker.said == stopped.said == []
+
+
+def test_captions_stay_silent_when_turned_off():
+    shell, speaker = talking(captioned(), speak_captions=False)
+    shell.send(type="task.run", text="open my newest mail")
+    shell.next("finished")
+    assert speaker.said == []
+
+
+def test_stopping_the_task_stops_the_voice():
+    shell, speaker = talking([reply(calls=[tool_call("1", "type_text", json.dumps({"text": "hi"}))])],
+                             confirm_all_actions=True)
+    shell.send(type="task.run", text="type hi")
+    shell.next("confirm")
+    before = speaker.hushed
+    shell.send(type="task.stop")
+    assert speaker.hushed == before + 1
+
+
+def test_talking_to_opensky_hushes_it():
+    shell, speaker = talking([reply("Hi.")])
+    shell.send(type="voice.start")
+    assert speaker.hushed == 1
+    shell.send(type="task.run", text="hello")
+    assert speaker.hushed == 2
+
+
+def test_a_voice_can_be_heard_and_chosen_in_settings():
+    shell, speaker = talking()
+    shell.send(type="settings.get", id=1)
+    assert "marius" in shell.reply_to(1)["result"]["voices"]
+    shell.send(type="voice.preview", voice="marius")
+    assert shell.next("preview") == {"type": "preview", "voice": "marius", "state": "loading"}
+    assert speaker.voice == "alba"  # heard, not chosen yet
+    shell.send(type="settings.save", id=2, provider="openai", speaker_voice="marius")
+    assert shell.reply_to(2)["ok"] is True
+    assert speaker.voice == "marius" and shell.saved[-1].speaker_voice == "marius"
+
+
+def test_an_unknown_voice_is_refused():
+    shell, speaker = talking()
+    shell.send(type="settings.save", id=1, provider="openai", speaker_voice="../secrets")
+    assert shell.reply_to(1)["ok"] is False and speaker.voice == "alba"
+    shell.send(type="voice.preview", id=2, voice="hf://someone/else.wav")
+    assert shell.reply_to(2)["ok"] is False
+
+
+def test_speaking_can_be_turned_off_in_settings():
+    shell, _ = talking()
+    shell.send(type="settings.save", id=1, provider="openai", speak_captions=False)
+    assert shell.reply_to(1)["ok"] is True
+    shell.send(type="settings.get", id=2)
+    result = shell.reply_to(2)["result"]
+    assert result["config"]["speak_captions"] is False and result["can_speak"] is True

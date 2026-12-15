@@ -27,6 +27,10 @@ MAX_SECONDS = 20.0
 LOCAL_MODEL = "base.en"  # tiny.en heard "Open Chrome" as "Open Curl"; base.en got it, measured
 
 
+# Held while OpenSky talks. Restarting the sound system under an open stream crashes the process.
+PLAYING = threading.Lock()
+
+
 def available() -> bool:
     try:
         import numpy  # noqa: F401
@@ -74,6 +78,10 @@ class SilenceDetector:
                 return "pause"
         return None
 
+    def forget(self) -> None:
+        """Drop the sentence under way; what the room sounds like still holds."""
+        self.heard, self.paused, self.quiet_since = False, False, None
+
 
 class Recorder:
     def __init__(self) -> None:
@@ -82,6 +90,7 @@ class Recorder:
         self._lock = threading.Lock()
         self.version = 0  # goes up whenever the speaker goes on after a pause
         self.heard_at = 0.0  # when sound last came in from the microphone
+        self.deaf: Callable[[], bool] = lambda: False  # true while OpenSky itself is talking
 
     @property
     def recording(self) -> bool:
@@ -115,6 +124,13 @@ class Recorder:
         import numpy as np
 
         self.heard_at = now
+        if self.deaf():  # it must not take its own voice for the user's
+            with self._lock:
+                self._chunks = []
+            self._detector.forget()
+            self.version += 1
+            self._started = now
+            return
         with self._lock:
             self._chunks.append(indata.copy())
         level = float(np.sqrt(np.mean((indata.astype(np.float32) / 32768.0) ** 2)))
@@ -139,15 +155,17 @@ class Recorder:
 
     def refresh(self) -> None:
         """Forget the list of microphones read at start-up, so one plugged in since is found."""
-        if self._stream is not None:
+        if self._stream is not None or not PLAYING.acquire(blocking=False):
             return
-        import sounddevice as sd
-
         try:
+            import sounddevice as sd
+
             sd._terminate()
             sd._initialize()
         except Exception:
             logging.getLogger(__name__).warning("could not refresh the microphone list", exc_info=True)
+        finally:
+            PLAYING.release()
 
     def _peek(self) -> bytes:
         import numpy as np

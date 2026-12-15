@@ -23,6 +23,7 @@ from opensky.config import Config
 from opensky.llm import make_client, make_stt_client
 from opensky.monitor import InputMonitor
 from opensky.screen import capture
+from opensky.speech import closing_caption, make_speaker
 from opensky.tools import ToolBox
 from opensky.ui.bar import CommandBar
 from opensky.ui.overlay import Overlay
@@ -89,6 +90,9 @@ class OpenSkyApp:
             capture=lambda: capture(self.cfg.screenshot_max_width, self.cfg.grid),
             overlay=SignalOverlay(self.bridge),
         )
+        self.speaker = make_speaker(cfg)
+        self.captions: list[str] = []  # spoken so far in this task
+        self.failed = False
         self.agent: Agent | None = None
         self.settings_open = False
         self.monitor = InputMonitor(
@@ -113,6 +117,7 @@ class OpenSkyApp:
         b.finished.connect(self._on_finished)
         b.confirm_request.connect(self.bar.ask)
         b.overlay.connect(self.overlay.handle)
+        b.overlay.connect(lambda op, args: self._speak(args[0]) if op == "say" else None)
         b.transcript.connect(self._on_transcript)
         self.bar.submitted.connect(self._start)
         self.bar.stop_clicked.connect(lambda: self._stop("Stopped"))
@@ -153,15 +158,16 @@ class OpenSkyApp:
     def open_settings(self) -> None:
         if self.running or self.settings_open:
             return
+        dialog = SettingsDialog(self.cfg, speaker=self.speaker)
         self.settings_open = True
         try:
-            dialog = SettingsDialog(self.cfg)
             dialog.setWindowIcon(app_icon())
             if dialog.exec():
                 self.agent = None  # rebuilt with the new provider on next task
                 self.bar.set_status("Settings saved · Ready" if self._ready() else "Add an API key in Settings")
         finally:
             self.settings_open = False
+            dialog.deleteLater()  # a window that outlives the app crashes Python on its way out
 
     def _open_bar(self) -> None:
         if not self.running:
@@ -170,6 +176,7 @@ class OpenSkyApp:
     def quit(self) -> None:
         if self.agent:
             self.agent.stop()
+        self._hush()
         self.monitor.stop()
         self.qt.quit()
 
@@ -177,6 +184,7 @@ class OpenSkyApp:
 
     def _on_hotkey(self) -> None:
         # Runs on the keyboard listener thread.
+        self._hush()
         if self.running or self.bar.isVisible():
             self.bridge.toggle_or_stop.emit()
             return
@@ -206,6 +214,7 @@ class OpenSkyApp:
     def _stop(self, why: str) -> None:
         if not self.running or self.agent is None:
             return
+        self._hush()
         self.agent.stop()
         self._confirm_ok = False
         self._confirm_event.set()
@@ -219,11 +228,25 @@ class OpenSkyApp:
             self.bar.show_answer("")
             self.bar.set_status("New conversation")
 
+    @property
+    def _speaks(self) -> bool:
+        return self.speaker is not None and self.cfg.speak_captions
+
+    def _speak(self, caption: str) -> None:
+        if self._speaks:
+            self.captions.append(caption)
+            self.speaker.say(caption)
+
+    def _hush(self) -> None:
+        if self.speaker is not None:
+            self.speaker.hush()
+
     # -- running ---------------------------------------------------------------
 
     def _start(self, text: str) -> None:
         if self.running:
             return
+        self._hush()
         if not self._ready():
             self.bar.set_status("Add your API key first")
             self.open_settings()
@@ -235,7 +258,7 @@ class OpenSkyApp:
             except Exception as e:
                 self.bar.set_status(f"Can't start: {e}")
                 return
-        self.running = True
+        self.running, self.failed, self.captions = True, False, []
         self.bar.set_running(True)
         self.overlay.clear()
         self.overlay.set_working(True)
@@ -249,7 +272,7 @@ class OpenSkyApp:
             try:
                 answer = self.agent.run(text, context)
             except Exception as e:
-                answer = f"Something went wrong: {type(e).__name__}: {e}"
+                answer, self.failed = f"Something went wrong: {type(e).__name__}: {e}", True
             finally:
                 self.monitor.disarm()
             self.bridge.finished.emit(answer)
@@ -264,6 +287,7 @@ class OpenSkyApp:
             self.bar.set_status(text)
         elif kind == "assistant":
             self.overlay.say(text)
+            self._speak(text)
 
     def _on_finished(self, answer: str) -> None:
         self.running = False
@@ -272,6 +296,11 @@ class OpenSkyApp:
         self.bar.set_status("Ready")
         self.bar.show_answer(answer)
         self.bar.show()
+        if self._speaks and not self.failed and not self.agent.stop_event.is_set():
+            last = closing_caption(answer, self.captions)
+            if last:
+                self.overlay.say(last)
+                self._speak(last)
 
     # -- review ----------------------------------------------------------------
 
@@ -299,6 +328,7 @@ class OpenSkyApp:
         if self.recorder is None:
             return
         if not self.recorder.recording:
+            self._hush()
             self.recorder.start()
             self.bar.set_recording(True)
             self.bar.set_status("Listening… click the mic again when you're done")

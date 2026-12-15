@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 from PIL import Image
@@ -172,6 +173,50 @@ def test_a_pause_hands_over_the_sentence_so_far_and_speaking_again_outdates_it()
     first, second = paused
     assert first != second  # the speaker went on after the first pause
     assert rec.version == second  # the last pause is still current when the sentence ends
+
+
+def test_looking_for_microphones_never_restarts_the_sound_system_while_opensky_talks(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from opensky import voice
+
+    restarts = []
+    fake = SimpleNamespace(_terminate=lambda: restarts.append("off"), _initialize=lambda: restarts.append("on"))
+    monkeypatch.setitem(sys.modules, "sounddevice", fake)
+    with voice.PLAYING:  # restarting it now would crash the process
+        voice.Recorder().refresh()
+    assert restarts == []
+    voice.Recorder().refresh()
+    assert restarts == ["off", "on"]
+
+
+def test_the_microphone_does_not_take_opensky_s_own_voice_for_the_user():
+    import numpy as np
+
+    from opensky.voice import Recorder
+
+    loud, quiet = np.full((800, 1), 8000, dtype="int16"), np.zeros((800, 1), dtype="int16")
+    rec, done = Recorder(), []
+    rec._arm(None, lambda: done.append(True), True, None, 0.0)
+    speaking = [True]
+    rec.deaf = lambda: speaking[0]
+    now = 0.0
+    for block in [loud] * 40 + [quiet] * 40:  # OpenSky answers out loud
+        now += 0.05
+        rec._chunk(block, now)
+    assert rec._chunks == [] and rec.heard_at == now  # nothing kept, yet the microphone still counts as alive
+    speaking[0] = False
+    for block in [quiet] * 40:
+        now += 0.05
+        rec._chunk(block, now)
+    time.sleep(0.05)
+    assert done == []  # its last words are not finished as a sentence of the user's
+    for block in [loud] * 20 + [quiet] * 40:
+        now += 0.05
+        rec._chunk(block, now)
+    time.sleep(0.05)
+    assert done == [True]
 
 
 def _sentence_end(levels, step=0.05):

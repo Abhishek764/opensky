@@ -216,6 +216,13 @@ Any other OpenAI-compatible server: set `base_url` and `model` in the config.
 `OPENSKY_API_KEY`, `OPENSKY_PROVIDER`, `OPENSKY_MODEL` and `OPENSKY_BASE_URL`
 override the file.
 
+To hear the on-screen captions as well as read them, add the `speak` extra:
+`pip install -e ".[voice,speak]"`. A natural English voice
+([Pocket TTS](https://github.com/kyutai-labs/pocket-tts)) runs on your PC's CPU. The
+extra brings PyTorch, close to 1 GB, and the voice is a 220 MB download on first use.
+OpenSky doesn't listen while it talks, so it never acts on its own voice; press the
+shortcut to cut it off.
+
 Voice runs on your PC with faster-whisper when the `voice` extra is installed.
 Without it, voice uses a speech-to-text endpoint (`/audio/transcriptions`).
 OpenAI and Groq both offer one; set `stt_base_url`, `stt_api_key` and `stt_model` to use a
@@ -235,6 +242,8 @@ API keys are never written to this file; keep them in environment variables.
 | `grab_selection` | `true` | Read your selected text when summoned. |
 | `wake_word` | `false` | Desktop app: with no task running, act only on sentences that start with "Sky". |
 | `instructions` | `""` | Your own rules for every task, such as "answer in Hindi". |
+| `speak_captions` | `true` | Say the captions at the bottom of the screen out loud, when the `speak` extra is installed. |
+| `speaker_voice` | `alba` | The voice that speaks. Settings lists 19; click one to hear it. |
 | `max_steps` | `30` | Model turns per task. |
 | `screenshot_max_width` | `1280` | Screenshots are scaled to this width. |
 | `grid` | `true` | Draw a faint coordinate grid on screenshots; improves click accuracy. |

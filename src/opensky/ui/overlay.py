@@ -19,6 +19,7 @@ ACCENT = "#ff3b6b"
 PULSE_SECONDS = 0.6
 POINTER_SECONDS = 6.0
 CAPTION_SECONDS = 7.0
+SECONDS_PER_CHARACTER = 0.08  # a long caption stays for as long as it takes to say
 
 
 class Overlay(QWidget):
@@ -105,7 +106,7 @@ class Overlay(QWidget):
             if not (i["kind"] == "pulse" and now - i["t"] > PULSE_SECONDS)
             and not (i["kind"] == "pointer" and now - i["t"] > POINTER_SECONDS)
         ]
-        if self.caption and now - self.caption[1] > CAPTION_SECONDS:
+        if self.caption and now - self.caption[1] > max(CAPTION_SECONDS, len(self.caption[0]) * SECONDS_PER_CHARACTER):
             self.caption = None
         if self.items or self.caption or self.working:
             self.update()
