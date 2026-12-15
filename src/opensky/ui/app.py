@@ -20,7 +20,7 @@ from opensky import voice
 from opensky.actions import Executor
 from opensky.agent import Agent
 from opensky.config import Config
-from opensky.llm import make_client, make_stt_client
+from opensky.llm import make_client
 from opensky.monitor import InputMonitor
 from opensky.screen import capture
 from opensky.tools import ToolBox
@@ -83,6 +83,7 @@ class OpenSkyApp:
         self.overlay = Overlay()
         self.bar = CommandBar(voice_enabled=voice.available())
         self.recorder = voice.Recorder() if voice.available() else None
+        self.speech = voice.speech_to_text(cfg)
 
         self.toolbox = ToolBox(
             self.executor,
@@ -309,7 +310,7 @@ class OpenSkyApp:
 
         def work() -> None:
             try:
-                text = voice.transcribe(make_stt_client(self.cfg), self.cfg.stt_model, wav)
+                text = self.speech.transcribe(wav)
             except Exception as e:
                 self.bridge.event.emit("error", f"Speech to text failed: {e}")
                 return

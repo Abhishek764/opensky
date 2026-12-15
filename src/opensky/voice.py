@@ -243,3 +243,23 @@ class LocalWhisper:
             without_timestamps=True, condition_on_previous_text=False, vad_filter=True,
         )
         return " ".join(s.text.strip() for s in segments).strip()
+
+
+class CloudSpeech:
+    """A speech-to-text API: the provider's own, or the one set with stt_base_url."""
+
+    def __init__(self, cfg) -> None:
+        self.cfg = cfg
+
+    def warm(self) -> None:
+        """Nothing to load."""
+
+    def transcribe(self, wav: bytes) -> str:
+        from opensky.llm import make_stt_client
+
+        return transcribe(make_stt_client(self.cfg), self.cfg.stt_model, wav)
+
+
+def speech_to_text(cfg) -> LocalWhisper | CloudSpeech:
+    """Whisper on this PC when it is installed, else a speech-to-text API."""
+    return LocalWhisper() if local_available() else CloudSpeech(cfg)

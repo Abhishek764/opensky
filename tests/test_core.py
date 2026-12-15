@@ -174,6 +174,32 @@ def test_a_pause_hands_over_the_sentence_so_far_and_speaking_again_outdates_it()
     assert rec.version == second  # the last pause is still current when the sentence ends
 
 
+def test_whisper_on_this_pc_is_used_even_with_a_provider_that_has_no_speech_model(monkeypatch):
+    from opensky import voice
+
+    monkeypatch.setattr(voice, "local_available", lambda: True)
+    assert isinstance(voice.speech_to_text(Config(provider="ollama")), voice.LocalWhisper)
+
+
+def test_without_whisper_speech_goes_to_the_configured_endpoint(monkeypatch):
+    from types import SimpleNamespace
+
+    from opensky import voice
+
+    sent = []
+
+    def client(cfg):
+        create = lambda model, file: sent.append((cfg.stt_base_url, model)) or SimpleNamespace(text=" hello ")  # noqa: E731
+        return SimpleNamespace(audio=SimpleNamespace(transcriptions=SimpleNamespace(create=create)))
+
+    monkeypatch.setattr(voice, "local_available", lambda: False)
+    monkeypatch.setattr("opensky.llm.make_stt_client", client)
+    speech = voice.speech_to_text(Config(provider="ollama", stt_base_url="http://stt", stt_model="w"))
+    speech.warm()
+    assert speech.transcribe(b"wav") == "hello"
+    assert sent == [("http://stt", "w")]
+
+
 def _sentence_end(levels, step=0.05):
     from opensky.voice import SilenceDetector
 

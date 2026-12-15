@@ -18,6 +18,11 @@ python -m PyInstaller --noconfirm --clean --windowed `
   --collect-submodules pynput `
   --collect-submodules keyring `
   --collect-submodules opensky `
+  --collect-all faster_whisper `
+  --collect-all ctranslate2 `
+  --collect-all onnxruntime `
+  --collect-all sounddevice `
+  --collect-data _sounddevice_data `
   --hidden-import pyscreeze --hidden-import pygetwindow --hidden-import pymsgbox --hidden-import pytweening `
   --exclude-module tkinter `
   packaging/launcher.py

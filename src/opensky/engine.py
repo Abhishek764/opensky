@@ -460,17 +460,9 @@ def _wire_voice(engine: Engine) -> None:
 
     if not voice.available():
         return
-    if voice.local_available():
-        whisper = voice.LocalWhisper()
-        engine.transcribe = whisper.transcribe
-        threading.Thread(target=_quietly, args=(whisper.warm,), daemon=True).start()
-    else:
-        from opensky.llm import make_stt_client
-
-        def cloud(wav: bytes) -> str:
-            return voice.transcribe(make_stt_client(engine.cfg), engine.cfg.stt_model, wav)
-
-        engine.transcribe = cloud
+    speech = voice.speech_to_text(engine.cfg)
+    engine.transcribe = speech.transcribe
+    threading.Thread(target=_quietly, args=(speech.warm,), daemon=True).start()
     engine.recorder = voice.Recorder()
 
 
