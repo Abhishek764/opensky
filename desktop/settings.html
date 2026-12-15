@@ -67,8 +67,18 @@
         <label class="field">
           <span class="field__label">Shortcut that opens the bar</span>
           <input id="hotkey" class="shortcut" readonly autocomplete="off" />
-          <span class="field__help">Click the box, then press the keys you want. Press <kbd>Esc</kbd> twice or move the mouse to take over while OpenSky works.</span>
+          <span class="field__help">Click the box, then press the keys you want. Press it again, or <kbd>Esc</kbd> twice, to stop a task. Use your mouse or keyboard and OpenSky pauses until you are done.</span>
         </label>
+
+        <h2 class="behaviour">Your instructions</h2>
+        <label class="field">
+          <span class="field__label">Rules OpenSky follows on every task</span>
+          <textarea id="instructions" rows="4" maxlength="4000" spellcheck="true" placeholder="For example: answer in Hindi. Use Chrome for anything on the web."></textarea>
+        </label>
+        <div class="memory">
+          <span class="field__help">OpenSky remembers the conversation until you start a new one.</span>
+          <button type="button" class="btn btn--small" data-action="forget">Forget the conversation</button>
+        </div>
       </section>
 
       <footer class="actions">

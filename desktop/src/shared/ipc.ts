@@ -42,6 +42,7 @@ export interface Settings {
     confirm_all_actions: boolean;
     grab_selection: boolean;
     voice_first: boolean;
+    instructions: string;
   };
   hotkey: string;
   providers: Provider[];

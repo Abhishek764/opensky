@@ -119,6 +119,7 @@ async function load(): Promise<void> {
   $<HTMLInputElement>('#confirm_all_actions').checked = config.confirm_all_actions;
   $<HTMLInputElement>('#grab_selection').checked = config.grab_selection;
   $<HTMLInputElement>('#voice_first').checked = config.voice_first;
+  $<HTMLTextAreaElement>('#instructions').value = config.instructions;
   setHotkey(loaded.hotkey);
   select(loaded.providers.find((p) => p.id === config.provider) ?? loaded.providers[0]);
   if (!loaded.ready) say('Pick a provider and save to get started.');
@@ -190,6 +191,7 @@ async function save(): Promise<void> {
       confirm_all_actions: $<HTMLInputElement>('#confirm_all_actions').checked,
       grab_selection: $<HTMLInputElement>('#grab_selection').checked,
       voice_first: $<HTMLInputElement>('#voice_first').checked,
+      instructions: $<HTMLTextAreaElement>('#instructions').value,
       hotkey: hotkey.dataset.value ?? '',
     })) as { ready: boolean };
     await load();
@@ -215,6 +217,10 @@ document.addEventListener('click', (event) => {
   if (!settings && action !== 'close') return;
   if (action === 'fetch') void fetchModels();
   if (action === 'close') api.ui('settings:close');
+  if (action === 'forget') {
+    api.command('chat.new');
+    say('Forgotten. The next task starts a new conversation.', 'ok');
+  }
   if (action === 'copy') void navigator.clipboard.writeText(selected.sign_in).then(() => say('Copied. Paste it in a terminal.', 'ok'));
 });
 
