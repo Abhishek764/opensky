@@ -1,0 +1,99 @@
+"""User configuration, stored as JSON in ~/.opensky/config.json."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+
+
+def config_dir() -> Path:
+    return Path(os.environ.get("OPENSKY_HOME", Path.home() / ".opensky"))
+
+
+def config_file() -> Path:
+    return config_dir() / "config.json"
+
+
+# provider -> (base_url, default model, env var holding the API key)
+PRESETS: dict[str, tuple[str, str, str | None]] = {
+    "openai": ("https://api.openai.com/v1", "gpt-4.1", "OPENAI_API_KEY"),
+    "anthropic": ("https://api.anthropic.com/v1/", "claude-sonnet-5-5", "ANTHROPIC_API_KEY"),
+    "gemini": (
+        "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "gemini-2.5-flash",
+        "GEMINI_API_KEY",
+    ),
+    "openrouter": ("https://openrouter.ai/api/v1", "openai/gpt-4.1", "OPENROUTER_API_KEY"),
+    "ollama": ("http://localhost:11434/v1", "qwen2.5vl:7b", None),
+    "lmstudio": ("http://localhost:1234/v1", "local-model", None),
+}
+
+
+@dataclass
+class Config:
+    provider: str = "openai"
+    base_url: str | None = None
+    model: str | None = None
+    api_key: str | None = None
+
+    hotkey: str = "<ctrl>+<alt>+<space>"
+    max_steps: int = 30
+    screenshot_max_width: int = 1280
+    grid: bool = True
+    settle_seconds: float = 0.35
+    keep_screenshots: int = 2
+
+    mouse_speed: float = 0.15  # seconds per cursor move; 0 = instant
+    confirm_all_actions: bool = False
+    mouse_interrupt: bool = True
+    grab_selection: bool = True
+
+    stt_model: str = "whisper-1"
+    stt_base_url: str | None = None
+    stt_api_key: str | None = None
+
+    def resolve(self) -> tuple[str, str, str]:
+        """Return (base_url, model, api_key) after applying presets and env vars."""
+        base, model, env = PRESETS.get(self.provider, PRESETS["openai"])
+        key = (
+            self.api_key
+            or os.environ.get("OPENSKY_API_KEY")
+            or (os.environ.get(env) if env else None)
+            or "not-needed"
+        )
+        return self.base_url or base, self.model or model, key
+
+    def resolve_stt(self) -> tuple[str, str]:
+        base, _, key = self.resolve()
+        return self.stt_base_url or base, self.stt_api_key or key
+
+
+_ENV_OVERRIDES = {
+    "OPENSKY_PROVIDER": "provider",
+    "OPENSKY_MODEL": "model",
+    "OPENSKY_BASE_URL": "base_url",
+}
+
+
+def load_config(path: Path | None = None) -> Config:
+    path = path or config_file()
+    data: dict = {}
+    if path.exists():
+        data = json.loads(path.read_text(encoding="utf-8"))
+    known = {f.name for f in fields(Config)}
+    cfg = Config(**{k: v for k, v in data.items() if k in known})
+    for env, attr in _ENV_OVERRIDES.items():
+        if os.environ.get(env):
+            setattr(cfg, attr, os.environ[env])
+    return cfg
+
+
+def save_config(cfg: Config, path: Path | None = None) -> Path:
+    path = path or config_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Secrets never get written by us; keep keys in environment variables.
+    data = {k: v for k, v in asdict(cfg).items() if k not in ("api_key", "stt_api_key")}
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return path
