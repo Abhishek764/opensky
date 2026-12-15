@@ -1,0 +1,199 @@
+<p align="center">
+  <img src="docs/assets/logo.svg" width="112" alt="OpenSky logo">
+</p>
+
+<h1 align="center">OpenSky</h1>
+
+<p align="center">
+  <b>Tell your computer what to do. Watch it happen.</b><br>
+  An open-source desktop agent that sees your screen, clicks, types, and draws on top of your apps.<br>
+  Windows · macOS · Linux · any vision model
+</p>
+
+<p align="center">
+  <a href="https://github.com/Abhishek764/opensky/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Abhishek764/opensky/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2346c9"></a>
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-2346c9">
+  <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-ff3b6b"></a>
+  <a href="https://abhishek764.github.io/opensky/"><img alt="Website" src="https://img.shields.io/badge/site-abhishek764.github.io%2Fopensky-0b1030"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#what-it-can-do">Features</a> ·
+  <a href="#models">Models</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="docs/SKYDIVE.md">Skydive feature map</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
+
+---
+
+OpenSky is a free, open-source take on the idea behind OpenAI's
+[Skydive](https://openai.com/index/meet-skydive/): a layer over your desktop that
+turns words into actions. Press a shortcut, say or type what you want, and
+OpenSky looks at your screen and does it, while you watch, steer, or take the
+mouse back at any moment.
+
+Skydive runs only inside the ChatGPT Mac app on a paid plan. OpenSky runs on
+Windows, macOS and Linux, and works with whichever model you choose:
+OpenAI, Anthropic, Google Gemini, OpenRouter, or a model on your own machine
+through Ollama or LM Studio.
+
+> OpenSky is an independent community project. It is not affiliated with,
+> endorsed by, or connected to OpenAI.
+
+## What it can do
+
+| | |
+| --- | --- |
+| **Act in any app** | Clicks, double-clicks, drags, scrolls, types and presses shortcuts in whatever is on screen. |
+| **Type or talk** | A floating command bar for text, and push-to-talk voice input. |
+| **Show, don't just tell** | Ask "where's the mute button?" and it points at it. It can circle, box, arrow and label things on a transparent overlay, and show short on-screen captions. |
+| **Knows your context** | Picks up the active window and any text you had selected when you summoned it. |
+| **You stay in charge** | Press `Esc` twice, hit **Stop**, or press the shortcut again to stop. Move your mouse and it steps back immediately. |
+| **Reviews risky steps** | Sending, posting, paying, deleting and similar actions wait for your **Allow**. |
+| **Fast loop** | Chains several actions per turn and gets a fresh screenshot automatically after each batch, so it never wastes a round trip asking to look. |
+| **Private by default** | Screenshots go only to the model provider you configure, or nowhere at all with a local model. Nothing is stored. |
+
+Full comparison with Skydive: [docs/SKYDIVE.md](docs/SKYDIVE.md).
+
+## Quick start
+
+You need Python 3.10 or newer.
+
+```bash
+git clone https://github.com/Abhishek764/opensky.git
+cd opensky
+python -m venv .venv
+# Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
+pip install -e ".[voice]"
+
+# pick a provider and set its key
+opensky init --provider openai
+export OPENAI_API_KEY=sk-...          # Windows PowerShell: $env:OPENAI_API_KEY="sk-..."
+
+opensky doctor --ping                  # checks screen capture, input, key, model
+opensky                                # launch
+```
+
+Press **Ctrl+Alt+Space** to summon the command bar from anywhere.
+
+Try:
+
+- *"Open the Wi-Fi settings."*
+- *"Point to where I change the font size."*
+- *"Reply to this email saying I'll be there at 3."* (it will ask before sending)
+- *"Summarise what I selected and paste it into a new note."*
+
+Prefer the terminal? `opensky run "open example.com and scroll to the bottom"`.
+
+### Platform notes
+
+- **macOS:** allow your terminal (or Python) under *System Settings → Privacy & Security* for **Screen Recording** and **Accessibility**, then restart it.
+- **Linux:** an X11 session works out of the box. On Wayland, screen capture and input injection depend on your compositor; run an X11 session or XWayland apps.
+- **Windows:** OpenSky's own windows are hidden from its screenshots automatically, so the model never sees them.
+
+## Models
+
+OpenSky talks to every provider through the OpenAI-compatible Chat Completions
+API, so any model with **vision and tool calling** works.
+
+| Provider | `opensky init --provider` | Key variable | Notes |
+| --- | --- | --- | --- |
+| OpenAI | `openai` | `OPENAI_API_KEY` | default model `gpt-4.1` |
+| Anthropic | `anthropic` | `ANTHROPIC_API_KEY` | pass `--model <model id>` |
+| Google Gemini | `gemini` | `GEMINI_API_KEY` | default `gemini-2.5-flash` |
+| OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | hundreds of models |
+| Ollama | `ollama` | none | local, e.g. `qwen2.5vl:7b` |
+| LM Studio | `lmstudio` | none | local |
+
+Any other OpenAI-compatible server: set `base_url` and `model` in the config.
+`OPENSKY_API_KEY`, `OPENSKY_PROVIDER`, `OPENSKY_MODEL` and `OPENSKY_BASE_URL`
+override the file.
+
+Voice uses a speech-to-text endpoint (`/audio/transcriptions`). OpenAI and Groq
+both offer one; set `stt_base_url`, `stt_api_key` and `stt_model` to use a
+different provider from the main model.
+
+## Configuration
+
+`opensky init` writes `~/.opensky/config.json` (set `OPENSKY_HOME` to move it).
+API keys are never written to this file; keep them in environment variables.
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `hotkey` | `<ctrl>+<alt>+<space>` | Summon / stop shortcut ([pynput format](https://pynput.readthedocs.io/en/latest/keyboard.html#global-hotkeys)) |
+| `mouse_speed` | `0.15` | Seconds per cursor move. `0` is instant; raise it to follow along. |
+| `confirm_all_actions` | `false` | Review every action, not only sensitive ones. |
+| `mouse_interrupt` | `true` | Step back when you move the mouse. |
+| `grab_selection` | `true` | Read your selected text when summoned. |
+| `max_steps` | `30` | Model turns per task. |
+| `screenshot_max_width` | `1280` | Screenshots are scaled to this width. |
+| `grid` | `true` | Draw a faint coordinate grid on screenshots; improves click accuracy. |
+| `keep_screenshots` | `2` | How many recent screenshots stay in the conversation. |
+
+## How it works
+
+```
+ hotkey ─▶ command bar ─▶ Agent loop ────────────▶ model (any provider)
+              ▲              │   ▲                        │
+              │              │   └─ screenshot after ◀────┘ tool calls
+     Stop / Esc Esc /        ▼        every batch
+     mouse moved        ToolBox ─▶ Executor (mouse, keyboard, apps)
+                           └────▶ Overlay  (pointer, shapes, captions)
+```
+
+The full design, including the threading model, coordinate mapping and the
+safety layer, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Safety
+
+OpenSky controls your real mouse and keyboard. Read this before you use it.
+
+- It asks before actions it, or its rules, consider sensitive: sending, posting,
+  buying, deleting, closing apps, running installers, destructive shell text.
+  Set `confirm_all_actions` to review everything.
+- Slam the mouse into any screen corner to trigger an emergency stop.
+- Text on screen is treated as data. The model is told to ignore instructions
+  that appear on web pages or documents, but no prompt-injection defence is
+  perfect: keep an eye on it on untrusted sites.
+- It only opens `http`, `https` and `mailto` links, never other URL schemes.
+
+Report security problems privately: see [SECURITY.md](SECURITY.md).
+
+## Roadmap
+
+- [ ] Streaming voice: start acting while you are still talking
+- [ ] Continuous screen watching between actions
+- [ ] Accessibility-tree grounding (UI Automation / AX / AT-SPI) next to pixels
+- [ ] Multi-monitor support
+- [ ] Signed installers for all three platforms
+- [ ] Local speech-to-text
+
+Want one of these? Pick it up: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Contributing
+
+Bug reports, ideas and pull requests are all welcome, and good first issues
+are labelled. Start with [CONTRIBUTING.md](CONTRIBUTING.md); please follow the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
+```bash
+pip install -e ".[dev,voice]"
+pytest
+```
+
+## Acknowledgements
+
+- [saadkamal/opensky](https://github.com/saadkamal/opensky), an Electron
+  project with the same goal, whose public write-ups on latency informed some
+  of the choices here. This repository is a separate implementation.
+- [pyautogui](https://github.com/asweigart/pyautogui),
+  [mss](https://github.com/BoboTiG/python-mss),
+  [pynput](https://github.com/moses-palmer/pynput) and
+  [Qt for Python](https://doc.qt.io/qtforpython-6/).
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,129 @@
+import json
+
+import pytest
+from PIL import Image
+
+from opensky.actions import Executor, normalize_keys
+from opensky.config import Config, load_config, save_config
+from opensky.safety import describe, needs_review
+from opensky.screen import Screenshot, draw_grid, fit
+from opensky.voice import to_wav
+
+
+# -- screen -----------------------------------------------------------------
+
+
+def test_fit_downscales_and_maps_back():
+    shot = fit(Image.new("RGB", (2560, 1440)), 1280, left=0, top=0)
+    assert (shot.width, shot.height) == (1280, 720)
+    assert shot.scale == 2.0
+    assert shot.to_screen(640, 360) == (1280, 720)
+
+
+def test_fit_keeps_small_images():
+    shot = fit(Image.new("RGB", (800, 600)), 1280)
+    assert shot.scale == 1.0 and shot.width == 800
+
+
+def test_to_screen_clamps_and_offsets():
+    shot = Screenshot(Image.new("RGB", (100, 100)), scale=1.5, left=-1920, top=0)
+    assert shot.to_screen(-50, 500) == (-1920, round(99 * 1.5))
+
+
+def test_grid_keeps_size():
+    img = draw_grid(Image.new("RGB", (300, 200)))
+    assert img.size == (300, 200)
+
+
+def test_data_url():
+    assert Screenshot(Image.new("RGB", (4, 4)), 1, 0, 0).data_url().startswith("data:image/png;base64,")
+
+
+# -- safety -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name,args,expected",
+    [
+        ("click", {"x": 1, "y": 1}, False),
+        ("click", {"x": 1, "y": 1, "sensitive": True}, True),
+        ("press_keys", {"keys": ["Shift", "Delete"]}, True),
+        ("press_keys", {"keys": ["ctrl", "c"]}, False),
+        ("press_keys", {"keys": ["alt", "F4"]}, True),
+        ("open", {"target": "https://example.com"}, False),
+        ("open", {"target": "C:/Downloads/setup.exe"}, True),
+        ("type_text", {"text": "rm -rf ~"}, True),
+        ("type_text", {"text": "hello"}, False),
+        ("screenshot", {}, False),
+        ("say", {"text": "hi", "sensitive": True}, False),
+    ],
+)
+def test_needs_review(name, args, expected):
+    assert needs_review(name, args) is expected
+
+
+def test_confirm_all():
+    assert needs_review("scroll", {"amount": -3}, confirm_all=True)
+    assert not needs_review("point", {"x": 1, "y": 1}, confirm_all=True)
+
+
+def test_describe():
+    d = describe("click", {"x": 1, "y": 2, "sensitive": True, "reason": "send email"})
+    assert d == "click(x=1, y=2) — send email"
+
+
+# -- actions ----------------------------------------------------------------
+
+
+def test_normalize_keys():
+    assert normalize_keys(["Control", "Return", "Escape"]) == ["ctrl", "enter", "esc"]
+
+
+@pytest.mark.parametrize("target", ["ms-msdt:/id", "file:///C:/x", "javascript:alert(1)", "search-ms:query=x"])
+def test_open_refuses_dangerous_schemes(target):
+    with pytest.raises(ValueError):
+        Executor().open(target)
+
+
+# -- config -----------------------------------------------------------------
+
+
+def test_config_roundtrip_never_saves_keys(tmp_path):
+    path = tmp_path / "config.json"
+    save_config(Config(provider="ollama", api_key="sk-secret", max_steps=5), path)
+    data = json.loads(path.read_text())
+    assert "api_key" not in data
+    cfg = load_config(path)
+    assert cfg.provider == "ollama" and cfg.max_steps == 5
+
+
+def test_config_ignores_unknown_keys(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text('{"provider": "openai", "nonsense": 1}')
+    assert load_config(path).provider == "openai"
+
+
+def test_resolve_uses_env(monkeypatch):
+    monkeypatch.delenv("OPENSKY_API_KEY", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-env")
+    base, model, key = Config(provider="openai").resolve()
+    assert base.startswith("https://api.openai.com") and model and key == "sk-env"
+
+
+def test_resolve_requires_model_when_preset_has_none():
+    with pytest.raises(ValueError):
+        Config(provider="anthropic").resolve()
+    assert Config(provider="anthropic", model="some-model").resolve()[1] == "some-model"
+
+
+def test_local_provider_needs_no_key(monkeypatch):
+    monkeypatch.delenv("OPENSKY_API_KEY", raising=False)
+    assert Config(provider="ollama").resolve()[2] == "not-needed"
+
+
+# -- voice ------------------------------------------------------------------
+
+
+def test_to_wav_header():
+    wav = to_wav(b"\x00\x00" * 160)
+    assert wav[:4] == b"RIFF" and wav[8:12] == b"WAVE"

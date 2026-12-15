@@ -19,7 +19,7 @@ def config_file() -> Path:
 # provider -> (base_url, default model, env var holding the API key)
 PRESETS: dict[str, tuple[str, str, str | None]] = {
     "openai": ("https://api.openai.com/v1", "gpt-4.1", "OPENAI_API_KEY"),
-    "anthropic": ("https://api.anthropic.com/v1/", "claude-sonnet-5-5", "ANTHROPIC_API_KEY"),
+    "anthropic": ("https://api.anthropic.com/v1/", "", "ANTHROPIC_API_KEY"),
     "gemini": (
         "https://generativelanguage.googleapis.com/v1beta/openai/",
         "gemini-2.5-flash",
@@ -63,7 +63,10 @@ class Config:
             or (os.environ.get(env) if env else None)
             or "not-needed"
         )
-        return self.base_url or base, self.model or model, key
+        model = self.model or model
+        if not model:
+            raise ValueError(f"Set `model` for provider {self.provider!r}: opensky init --model <id>")
+        return self.base_url or base, model, key
 
     def resolve_stt(self) -> tuple[str, str]:
         base, _, key = self.resolve()

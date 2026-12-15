@@ -1,0 +1,221 @@
+"""The tools the model can call, and the code that runs them."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import Callable, Protocol
+
+from opensky.screen import Screenshot
+
+
+class Overlay(Protocol):
+    """Draws on top of the screen. Coordinates are real screen pixels."""
+
+    def point(self, x: int, y: int, label: str) -> None: ...
+    def annotate(self, shape: str, geom: dict, text: str, color: str) -> None: ...
+    def say(self, text: str) -> None: ...
+    def clear(self) -> None: ...
+    def pulse(self, x: int, y: int) -> None: ...
+
+
+class NullOverlay:
+    def point(self, x, y, label): pass
+    def annotate(self, shape, geom, text, color): pass
+    def say(self, text): pass
+    def clear(self): pass
+    def pulse(self, x, y): pass
+
+
+@dataclass
+class ToolResult:
+    text: str
+    acted: bool = False  # changed the screen, so the agent should look again
+    screenshot: Screenshot | None = None
+
+
+def _fn(name: str, description: str, props: dict, required: list[str] | None = None) -> dict:
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": {"type": "object", "properties": props, "required": required or []},
+        },
+    }
+
+
+_X = {"type": "number", "description": "x in screenshot pixels"}
+_Y = {"type": "number", "description": "y in screenshot pixels"}
+_SENSITIVE = {
+    "type": "boolean",
+    "description": "true if this sends, posts, buys, deletes, submits or is otherwise hard to undo; the user reviews it first",
+}
+_REASON = {"type": "string", "description": "one short phrase: why"}
+
+SCHEMAS: list[dict] = [
+    _fn("click", "Left-click a point.", {"x": _X, "y": _Y, "sensitive": _SENSITIVE, "reason": _REASON}, ["x", "y"]),
+    _fn("double_click", "Double-click a point.", {"x": _X, "y": _Y, "sensitive": _SENSITIVE}, ["x", "y"]),
+    _fn("right_click", "Right-click a point.", {"x": _X, "y": _Y}, ["x", "y"]),
+    _fn(
+        "drag",
+        "Drag with the left button from one point to another.",
+        {"x": _X, "y": _Y, "x2": _X, "y2": _Y, "sensitive": _SENSITIVE},
+        ["x", "y", "x2", "y2"],
+    ),
+    _fn(
+        "type_text",
+        "Type text into the focused field. Click the field first if it is not focused.",
+        {"text": {"type": "string"}, "sensitive": _SENSITIVE, "reason": _REASON},
+        ["text"],
+    ),
+    _fn(
+        "press_keys",
+        "Press a key or a shortcut, e.g. ['enter'], ['ctrl','l'], ['mod','s'] (mod = cmd on macOS, ctrl elsewhere).",
+        {"keys": {"type": "array", "items": {"type": "string"}}, "sensitive": _SENSITIVE, "reason": _REASON},
+        ["keys"],
+    ),
+    _fn(
+        "scroll",
+        "Scroll at a point. Positive amount scrolls up, negative scrolls down (about 5 per page).",
+        {"amount": {"type": "integer"}, "x": _X, "y": _Y},
+        ["amount"],
+    ),
+    _fn("open", "Open a web URL, a file path or an app by name.", {"target": {"type": "string"}}, ["target"]),
+    _fn("wait", "Wait for the screen to update, e.g. a page load.", {"seconds": {"type": "number"}}, ["seconds"]),
+    _fn("screenshot", "Look at the screen again without acting.", {}),
+    _fn(
+        "point",
+        "Show the user where something is with a pointer on screen, without clicking. Use it to teach.",
+        {"x": _X, "y": _Y, "label": {"type": "string"}},
+        ["x", "y"],
+    ),
+    _fn(
+        "annotate",
+        "Draw on the overlay: circle or box around a region, an arrow, or a text label.",
+        {
+            "shape": {"type": "string", "enum": ["circle", "box", "arrow", "text"]},
+            "x": _X,
+            "y": _Y,
+            "w": {"type": "number", "description": "width (circle, box)"},
+            "h": {"type": "number", "description": "height (circle, box)"},
+            "x2": {"type": "number", "description": "arrow head x"},
+            "y2": {"type": "number", "description": "arrow head y"},
+            "text": {"type": "string"},
+            "color": {"type": "string", "description": "CSS color, default #ff3b6b"},
+        },
+        ["shape", "x", "y"],
+    ),
+    _fn("say", "Show a short caption on screen for the user.", {"text": {"type": "string"}}, ["text"]),
+    _fn("clear_annotations", "Remove everything drawn on the overlay.", {}),
+]
+
+TOOL_NAMES = {s["function"]["name"] for s in SCHEMAS}
+
+
+class ToolBox:
+    def __init__(
+        self,
+        executor,
+        capture: Callable[[], Screenshot],
+        overlay: Overlay | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
+        self.executor = executor
+        self._capture = capture
+        self.overlay = overlay or NullOverlay()
+        self.sleep = sleep
+        self.last: Screenshot | None = None
+
+    def schemas(self) -> list[dict]:
+        return SCHEMAS
+
+    def look(self) -> Screenshot:
+        self.last = self._capture()
+        return self.last
+
+    def _pt(self, args: dict, kx: str = "x", ky: str = "y") -> tuple[int, int]:
+        if self.last is None:
+            self.look()
+        return self.last.to_screen(float(args[kx]), float(args[ky]))
+
+    def _len(self, v) -> int:
+        return round(float(v) * (self.last.scale if self.last else 1.0))
+
+    def call(self, name: str, args: dict) -> ToolResult:
+        if name not in TOOL_NAMES:
+            return ToolResult(f"Unknown tool {name!r}.")
+        ex, ov = self.executor, self.overlay
+
+        if name in ("click", "double_click", "right_click"):
+            x, y = self._pt(args)
+            ov.pulse(x, y)
+            if name == "click":
+                ex.click(x, y)
+            elif name == "double_click":
+                ex.click(x, y, clicks=2)
+            else:
+                ex.click(x, y, button="right")
+            return ToolResult(f"{name} at ({args['x']}, {args['y']}).", acted=True)
+
+        if name == "drag":
+            x1, y1 = self._pt(args)
+            x2, y2 = self._pt(args, "x2", "y2")
+            ex.drag(x1, y1, x2, y2)
+            return ToolResult("Dragged.", acted=True)
+
+        if name == "type_text":
+            ex.type_text(str(args["text"]))
+            return ToolResult(f"Typed {len(str(args['text']))} characters.", acted=True)
+
+        if name == "press_keys":
+            keys = [str(k) for k in args["keys"]]
+            ex.press(keys)
+            return ToolResult(f"Pressed {'+'.join(keys)}.", acted=True)
+
+        if name == "scroll":
+            if "x" in args and "y" in args:
+                x, y = self._pt(args)
+                ex.scroll(int(args["amount"]), x, y)
+            else:
+                ex.scroll(int(args["amount"]))
+            return ToolResult("Scrolled.", acted=True)
+
+        if name == "open":
+            ex.open(str(args["target"]))
+            self.sleep(1.0)
+            return ToolResult(f"Opened {args['target']}.", acted=True)
+
+        if name == "wait":
+            self.sleep(min(max(float(args.get("seconds", 1)), 0), 10))
+            return ToolResult("Waited.", acted=True)
+
+        if name == "screenshot":
+            return ToolResult("Here is the screen.", screenshot=self.look())
+
+        if name == "point":
+            x, y = self._pt(args)
+            ov.point(x, y, str(args.get("label", "")))
+            return ToolResult("Pointer shown.")
+
+        if name == "annotate":
+            x, y = self._pt(args)
+            geom = {"x": x, "y": y}
+            if "w" in args:
+                geom["w"] = self._len(args["w"])
+            if "h" in args:
+                geom["h"] = self._len(args["h"])
+            if "x2" in args and "y2" in args:
+                geom["x2"], geom["y2"] = self._pt(args, "x2", "y2")
+            ov.annotate(str(args["shape"]), geom, str(args.get("text", "")), str(args.get("color", "#ff3b6b")))
+            return ToolResult("Drawn.")
+
+        if name == "say":
+            ov.say(str(args["text"]))
+            return ToolResult("Shown.")
+
+        if name == "clear_annotations":
+            ov.clear()
+            return ToolResult("Cleared.")
+
+        return ToolResult(f"Unhandled tool {name!r}.")
