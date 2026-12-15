@@ -1,5 +1,6 @@
 import json
 import queue
+import time
 
 import pytest
 
@@ -155,3 +156,18 @@ def test_no_model_configured_says_so_instead_of_running():
     assert "Settings" in shell.next("status")["text"]
     assert shell.next("finished")["answer"] == ""
     assert shell.client.requests == []
+
+
+def test_switching_provider_closes_the_old_client_and_warms_the_new_one(no_keychain):
+    shell = Shell()
+    warmed, closed = [], []
+    shell.client.warm = lambda: warmed.append(True)
+    shell.client.close = lambda: closed.append(True)
+    shell.engine.prewarm()
+    shell.send(type="settings.save", id=1, provider="gemini", api_key="AIza")
+    assert shell.reply_to(1)["ok"] is True
+    assert closed == [True]
+    deadline = time.monotonic() + 2
+    while not warmed and time.monotonic() < deadline:  # warm-up runs on its own thread
+        time.sleep(0.01)
+    assert warmed

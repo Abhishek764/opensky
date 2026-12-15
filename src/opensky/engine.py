@@ -185,8 +185,20 @@ class Engine:
             secrets.set_key(provider, key)
         self.save(self.cfg)
         self.on_saved(self.cfg)
-        self.agent = None  # rebuilt with the new provider on the next task
+        old, self.agent = self.agent, None  # rebuilt with the new provider
+        if not self.running:  # a running task keeps its client until it finishes
+            if old is not None:
+                getattr(old.client, "close", lambda: None)()
+            self.prewarm()
         return {"ready": is_ready(self.cfg)}
+
+    def prewarm(self) -> None:
+        """Build the agent now and let a slow client (a CLI server) start before the first task."""
+        if self.agent is None and is_ready(self.cfg):
+            self.agent = self.make_agent(self)
+        warm = getattr(getattr(self.agent, "client", None), "warm", None)
+        if warm is not None:
+            threading.Thread(target=_quietly, args=(warm,), daemon=True).start()
 
     def list_models(self, msg: dict) -> list[str]:
         from opensky.llm import list_models
@@ -261,6 +273,13 @@ COMMANDS: dict[str, Callable[[Engine, dict], Any]] = {
     "task.confirm": Engine.confirm_answer,
     "chat.new": Engine.new_chat,
 }
+
+
+def _quietly(fn: Callable[[], Any]) -> None:
+    try:
+        fn()
+    except Exception:  # the first task reports it properly
+        log.warning("warm-up failed", exc_info=True)
 
 
 class JsonOverlay:
@@ -384,6 +403,7 @@ def serve() -> int:
     engine.on_saved = on_saved
     monitor.start()
     emit({"type": "ready", **engine.hello({})})
+    engine.prewarm()
     for line in sys.stdin:
         if line.strip():
             engine.handle_line(line)

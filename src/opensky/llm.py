@@ -9,7 +9,8 @@ def make_client(cfg: Config):
     from opensky.bridges import BACKENDS, CliClient
 
     if cfg.provider in BACKENDS:
-        return CliClient(BACKENDS[cfg.provider])
+        backend = BACKENDS[cfg.provider]
+        return backend.client(backend) if backend.client else CliClient(backend)
     from openai import OpenAI
 
     base_url, _, key = cfg.resolve()

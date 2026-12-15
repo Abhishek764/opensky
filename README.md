@@ -146,12 +146,16 @@ with your account, so there is no API key to fund:
 
 | Plan | `opensky init --provider` | Install and sign in once | Notes |
 | --- | --- | --- | --- |
-| ChatGPT (Plus, Pro, Business) | `chatgpt` | `npm i -g @openai/codex`, then `codex login` | tested; about 10 to 14 s a step |
+| ChatGPT (Plus, Pro, Business) | `chatgpt` | `npm i -g @openai/codex`, then `codex login` | tested; the first step about 10 s, then 2 to 6 s |
 | OpenCode | `opencode` | `npm i -g opencode-ai`, then `opencode auth login` | uses the models you set up in OpenCode; pick one with `--model` |
 | Google account | `gemini-cli` | `npm i -g @google/gemini-cli`, then run `gemini` once | Gemini CLI's free tier |
 
-These are slower than an API key, because each step starts the CLI. For the
-fastest steps use an API key with a fast vision model (Gemini Flash, Groq).
+OpenSky keeps one `codex app-server` running for the ChatGPT plan, so each step
+is a turn on a conversation Codex already holds and only the newest screenshot
+and results are sent. Measured on one task: 11 s a step with a fresh `codex exec`
+each time, 2 to 6 s a step on the warm server after a first step of about 10 s.
+OpenCode and the Gemini CLI still start once per step, so they take longer. For
+the fastest steps use an API key with a fast vision model (Gemini Flash, Groq).
 
 Claude Pro and Max can't be used this way: Anthropic doesn't allow other apps
 to sign in with a claude.ai account. Use an Anthropic API key, or Claude

@@ -19,7 +19,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Callable
+from typing import Any, Callable
 
 REPLY_SCHEMA = {
     "type": "object",
@@ -65,6 +65,7 @@ class CliBackend:
     sign_in: str  # what the user runs once, in a terminal
     argv: Callable[["CliBackend", Path, Path, str | None], list[str]]
     reads_output_file: bool = False
+    client: Callable[["CliBackend"], Any] | None = None  # a faster client than one CLI run per step
 
     def path(self) -> str | None:
         return shutil.which(self.exe)
@@ -102,11 +103,17 @@ def _gemini_argv(b: CliBackend, work: Path, image: Path | None, model: str | Non
     return argv + (["-m", model] if model else [])
 
 
+def _warm_codex(b: CliBackend):
+    from opensky.codex_server import CodexClient
+
+    return CodexClient(b)
+
+
 BACKENDS: dict[str, CliBackend] = {
     b.name: b
     for b in (
         CliBackend("chatgpt", "ChatGPT plan (Codex CLI)", "codex", None, "codex login", _codex_argv,
-                   reads_output_file=True),
+                   reads_output_file=True, client=_warm_codex),
         CliBackend("opencode", "OpenCode (its Go plan or your providers)", "opencode", None,
                    "opencode auth login", _opencode_argv),
         CliBackend("gemini-cli", "Google account (Gemini CLI)", "gemini", None, "gemini  (sign in with Google once)",
@@ -115,15 +122,9 @@ BACKENDS: dict[str, CliBackend] = {
 }
 
 
-def render_prompt(messages: list[dict], tools: list[dict]) -> str:
-    """The whole conversation as one plain-text prompt; images are attached separately."""
-    # Coding-agent CLIs answer "control the PC" with "I can't" or a made-up "Clicked it."
-    # Framed as planning that returns data, they list real actions (tested on Codex).
-    lines: list[str] = [
-        "This is a planning task: look at the screenshot and decide the next UI actions, returned as data.",
-        "You do not execute anything yourself; OpenSky runs the actions you return.",
-        "",
-    ]
+def render_lines(messages: list[dict]) -> list[str]:
+    """The conversation as plain-text lines; images are attached separately."""
+    lines: list[str] = []
     for m in messages:
         role, content = m.get("role"), m.get("content")
         if isinstance(content, list):
@@ -144,12 +145,33 @@ def render_prompt(messages: list[dict], tools: list[dict]) -> str:
                 lines += [f"YOU CALLED: {fn['name']}({fn['arguments']})"]
         elif role == "tool":
             lines += [f"RESULT: {text}"]
-    lines += ["", "# Actions OpenSky can do for you"]
+    return lines
+
+
+def render_tools(tools: list[dict]) -> str:
+    lines = ["# Actions OpenSky can do for you"]
     for t in tools:
         fn = t["function"]
         params = json.dumps(fn.get("parameters", {}).get("properties", {}), separators=(",", ":"))
         lines += [f"- {fn['name']}: {fn['description']} Arguments: {params}"]
-    lines += ["", "The newest screenshot is attached. Coordinates are pixels in that image.", "", REPLY_RULES]
+    lines += ["", "The newest screenshot is attached. Coordinates are pixels in that image."]
+    return "\n".join(lines)
+
+
+def render_prompt(messages: list[dict], tools: list[dict]) -> str:
+    """The whole conversation as one plain-text prompt; images are attached separately."""
+    # Coding-agent CLIs answer "control the PC" with "I can't" or a made-up "Clicked it."
+    # Framed as planning that returns data, they list real actions (tested on Codex).
+    lines = [
+        "This is a planning task: look at the screenshot and decide the next UI actions, returned as data.",
+        "You do not execute anything yourself; OpenSky runs the actions you return.",
+        "",
+        *render_lines(messages),
+        "",
+        render_tools(tools),
+        "",
+        REPLY_RULES,
+    ]
     return "\n".join(lines)
 
 

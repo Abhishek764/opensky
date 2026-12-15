@@ -68,4 +68,7 @@ def test_subscription_provider_needs_no_key_or_model():
     cfg = Config(provider="chatgpt")
     _, model, _ = cfg.resolve()
     assert model == ""
-    assert isinstance(make_client(cfg), CliClient)
+    from opensky.codex_server import CodexClient
+
+    assert isinstance(make_client(cfg), CodexClient)  # warm app-server, started on first use
+    assert isinstance(make_client(Config(provider="opencode")), CliClient)
