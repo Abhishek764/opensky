@@ -33,10 +33,20 @@
           <button type="button" class="link-btn" data-action="new-chat">Start a new chat</button>
         </div>
       </section>
-      <section class="pill" aria-live="polite">
+      <section class="pill" aria-label="OpenSky is working">
         <span class="pill__orb" aria-hidden="true"></span>
-        <span class="pill__status">Looking at the screen</span>
-        <span class="pill__stop"><kbd>Esc</kbd><kbd>Esc</kbd> stops</span>
+        <span class="pill__status" aria-live="polite">Looking at the screen</span>
+        <form class="steer">
+          <label class="sr" for="steer">Change what OpenSky is doing</label>
+          <input id="steer" autocomplete="off" spellcheck="false" placeholder="Say or type a change" />
+        </form>
+        <button type="button" class="mic mic--small" data-action="mic" aria-label="Speak" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 14.5a3.5 3.5 0 0 0 3.5-3.5V6a3.5 3.5 0 1 0-7 0v5a3.5 3.5 0 0 0 3.5 3.5Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.9V19H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.1a6 6 0 0 0 5-5.9Z"/></svg>
+        </button>
+        <button type="button" class="pill__stop" data-action="stop" title="Stop (Esc twice)">
+          <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></svg>
+          Stop
+        </button>
       </section>
     </main>
     <script type="module" src="/src/ui/bar.ts"></script>

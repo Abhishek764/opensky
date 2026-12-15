@@ -18,26 +18,33 @@ const confirmText = $('.confirm__text');
 const answer = $('.answer');
 const answerText = $('.answer__text');
 const pillStatus = $('.pill__status');
+const steerForm = $<HTMLFormElement>('.steer');
+const steerInput = $<HTMLInputElement>('#steer');
 $<HTMLImageElement>('.ask__logo').src = logo;
 
 let mode: BarMode = 'idle';
 let listening = false;
-const mic = $<HTMLButtonElement>('.mic');
+const mics = [...document.querySelectorAll<HTMLButtonElement>('.mic')]; // the bar's and the pill's
 const PLACEHOLDER = 'Tell OpenSky what to do';
+const STEER_PLACEHOLDER = 'Say or type a change';
 
 function setListening(on: boolean): void {
   listening = on;
   root.dataset.listening = String(on);
-  mic.setAttribute('aria-pressed', String(on));
-  mic.setAttribute('aria-label', on ? 'Stop listening' : 'Speak');
+  for (const mic of mics) {
+    mic.setAttribute('aria-pressed', String(on));
+    mic.setAttribute('aria-label', on ? 'Stop listening' : 'Speak');
+    if (!on) mic.style.setProperty('--level', '0');
+  }
   input.placeholder = on ? 'Listening… say what to do' : PLACEHOLDER;
-  if (!on) mic.style.setProperty('--level', '0');
+  steerInput.placeholder = on ? 'Listening…' : STEER_PLACEHOLDER;
 }
 
 function startWorking(): void {
   clearRun();
   context.hidden = true;
   input.value = '';
+  steerInput.value = '';
   pillStatus.textContent = 'Looking at the screen';
   setMode('working');
 }
@@ -57,7 +64,7 @@ function sendLayout(): void {
 }
 
 function note(kind: string, text: string): void {
-  if (!text) return;
+  if (!text || feed.lastElementChild?.textContent === text) return;
   const line = document.createElement('li');
   line.dataset.kind = kind;
   line.textContent = text;
@@ -95,9 +102,14 @@ const handlers: Record<string, (event: EngineEvent) => void> = {
     setMode('confirm');
   },
   recording: (event) => setListening(Boolean(event.on)),
-  level: (event) => mic.style.setProperty('--level', String(Math.min(Number(event.value) || 0, 0.2))),
+  level: (event) => {
+    const level = String(Math.min(Number(event.value) || 0, 0.2));
+    for (const mic of mics) mic.style.setProperty('--level', level);
+  },
   transcript: (event) => {
-    input.value = String(event.text ?? '');
+    const text = String(event.text ?? '');
+    if (mode === 'working' || mode === 'confirm') note('you', text && `“${text}”`); // a change, said mid-task
+    else input.value = text;
   },
   working: (event) => {
     if (event.on && mode !== 'working') startWorking(); // a spoken task starts in the engine
@@ -122,10 +134,21 @@ form.addEventListener('submit', (event) => {
   api.command('task.run', { text });
 });
 
+steerForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const text = steerInput.value.trim();
+  if (!text) return;
+  if (listening) api.command('voice.stop', { cancel: true });
+  steerInput.value = '';
+  note('you', `“${text}”`);
+  api.command('task.run', { text }); // the engine hands it to the running task
+});
+
 document.addEventListener('click', (event) => {
   const action = (event.target as HTMLElement).closest<HTMLElement>('[data-action]')?.dataset.action;
   if (action === 'settings') api.ui('settings:open');
   if (action === 'mic') api.command(listening ? 'voice.stop' : 'voice.start');
+  if (action === 'stop') api.command('task.stop');
   if (action === 'allow') decide(true);
   if (action === 'deny') decide(false);
   if (action === 'new-chat') {
@@ -142,9 +165,11 @@ document.addEventListener('keydown', (event) => {
   else if (mode === 'idle' || mode === 'done') api.ui('bar:hide');
 });
 
-input.addEventListener('input', () => {
-  if (listening) api.command('voice.stop', { cancel: true }); // typing instead of talking
-});
+for (const field of [input, steerInput]) {
+  field.addEventListener('input', () => {
+    if (listening) api.command('voice.stop', { cancel: true }); // typing instead of talking
+  });
+}
 
 new ResizeObserver(sendLayout).observe(card);
 setMode('idle');

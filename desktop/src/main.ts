@@ -17,7 +17,7 @@ import {
 if (started || !app.requestSingleInstanceLock()) app.quit();
 
 const BAR_WIDTH = 720;
-const PILL = { width: 460, height: 64 };
+const PILL = { width: 640, height: 72 };
 const BAR_HEIGHT = { min: 72, max: 600 };
 const MAX_TEXT = 20_000;
 const GEOMETRY_KEYS = ['x', 'y', 'x2', 'y2', 'w', 'h'];
@@ -115,8 +115,9 @@ function layoutBar(mode: BarMode, height: number): void {
   barMode = mode;
   const area = screen.getPrimaryDisplay().workArea;
   if (mode === 'working') {
-    // A small pill at the bottom that clicks pass through, so the agent can work anywhere.
-    bar.setIgnoreMouseEvents(true);
+    // A small pill at the bottom: the user can stop the task or change it from here.
+    // It never takes focus on its own, so the agent's typing still reaches the user's app.
+    bar.setIgnoreMouseEvents(false);
     bar.setBounds({
       width: PILL.width,
       height: PILL.height,

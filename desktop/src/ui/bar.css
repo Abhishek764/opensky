@@ -237,31 +237,19 @@ body.bar-page {
   text-underline-offset: 3px;
 }
 
-/* the working pill: dark so it reads on any screen, clicks pass through it */
+/* the working pill: dark so it reads on any screen; type, talk or stop from it */
 .pill {
   display: none;
   align-items: center;
-  gap: 12px;
-  height: 40px;
-  padding: 0 16px 0 10px;
+  gap: 10px;
+  height: 48px;
+  padding: 0 6px 0 12px;
   border-radius: var(--radius-pill);
   background: oklch(21% 0.04 250 / 0.94);
   color: var(--accent-ink);
   box-shadow: 0 12px 28px -10px oklch(15% 0.04 250 / 0.55);
   font-size: 14px;
   animation: rise var(--dur-short) var(--ease-out);
-}
-
-.bar[data-mode='working'] {
-  padding: 12px;
-}
-
-.bar[data-mode='working'] .card {
-  display: none;
-}
-
-.bar[data-mode='working'] .pill {
-  display: flex;
 }
 
 .pill__orb {
@@ -274,27 +262,92 @@ body.bar-page {
 }
 
 .pill__status {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.steer {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+#steer {
+  width: 100%;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid oklch(38% 0.04 250);
+  border-radius: var(--radius-pill);
+  background: oklch(27% 0.04 250);
+  color: var(--accent-ink);
+  font: inherit;
+  outline: 0;
+  transition: border-color var(--dur-micro) var(--ease-out);
+}
+
+#steer::placeholder {
+  color: oklch(72% 0.03 240);
+}
+
+#steer:focus-visible {
+  border-color: oklch(80% 0.1 220);
+}
+
+.mic--small {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  background: oklch(30% 0.04 250);
+  color: var(--accent-ink);
+}
+
+.mic--small:hover {
+  background: oklch(36% 0.05 250);
+}
+
 .pill__stop {
   flex: none;
   display: flex;
-  gap: 3px;
+  gap: 6px;
   align-items: center;
-  color: oklch(80% 0.02 240);
-  font-size: 12px;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: oklch(96% 0.01 240);
+  color: oklch(25% 0.04 250);
+  font: inherit;
+  font-weight: 600;
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    transform var(--dur-micro) var(--ease-out);
 }
 
-.pill__stop kbd {
-  background: oklch(30% 0.04 250);
-  border-color: oklch(38% 0.04 250);
-  color: var(--accent-ink);
-  padding: 0 5px;
+.pill__stop:hover {
+  background: oklch(100% 0 0);
+}
+
+.pill__stop:active {
+  transform: scale(0.96);
+}
+
+.pill button:focus-visible {
+  outline: 2px solid oklch(80% 0.1 220);
+  outline-offset: 2px;
+}
+
+.bar[data-mode='working'] {
+  padding: 12px;
+}
+
+.bar[data-mode='working'] .card {
+  display: none;
+}
+
+.bar[data-mode='working'] .pill {
+  display: flex;
 }
 
 @keyframes rise {
