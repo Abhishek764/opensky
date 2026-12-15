@@ -1,4 +1,5 @@
 import json
+import logging
 
 from conftest import FakeClient, make_shot, reply, tool_call
 
@@ -221,6 +222,44 @@ def test_stop_ends_a_pause(executor):
     agent = Agent(client, "test-model", box, clock=lambda: 0.0)
     executor.click = lambda *a: agent.hold(5)
     assert agent.run("click") == "Stopped."
+
+
+def test_each_step_logs_where_its_time_went(executor, caplog):
+    now = [0.0]
+    client = FakeClient(
+        [
+            reply(calls=[tool_call("a", "click", '{"x": 1, "y": 1}')]),
+            reply("Clicked it."),
+        ]
+    )
+    real_create = client.chat.completions.create
+
+    def slow_create(**kwargs):
+        now[0] += 1.25  # the model thinking
+        return real_create(**kwargs)
+
+    client.chat.completions.create = slow_create
+    real_click = executor.click
+
+    def slow_click(*a, **k):
+        now[0] += 0.3  # the action itself
+        real_click(*a, **k)
+
+    executor.click = slow_click
+
+    def capture():
+        now[0] += 0.09  # taking the screenshot
+        return make_shot()
+
+    box = ToolBox(executor, capture=capture, sleep=lambda s: now.__setitem__(0, now[0] + s))
+    agent = Agent(client, "test-model", box, clock=lambda: now[0])
+    with caplog.at_level(logging.INFO, logger="opensky.agent"):
+        assert agent.run("click the thing") == "Clicked it."
+    lines = [r.getMessage() for r in caplog.records if r.name == "opensky.agent"]
+    assert lines == [
+        "step 1: model 1.25 s, actions 0.30 s, settle 0.35 s, screenshot 0.09 s",
+        "step 2: model 1.25 s, actions 0.00 s, settle 0.00 s, screenshot 0.00 s",
+    ]
 
 
 def test_custom_instructions_join_the_system_prompt(executor):

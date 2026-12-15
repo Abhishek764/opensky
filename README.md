@@ -272,6 +272,13 @@ OpenSky controls your real mouse and keyboard. Read this before you use it.
 
 Report security problems privately: see [SECURITY.md](SECURITY.md).
 
+## Troubleshooting
+
+If a task feels slow, the log shows where each step's time went, one line per
+model step, for example
+`step 1: model 4.80 s, actions 0.30 s, settle 0.35 s, screenshot 0.09 s`.
+Find them in `~/.opensky/logs/opensky.log`.
+
 ## Roadmap
 
 - [ ] Streaming voice: start acting while you are still talking
