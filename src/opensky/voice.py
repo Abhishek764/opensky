@@ -42,8 +42,13 @@ class Recorder:
     def recording(self) -> bool:
         return self._stream is not None
 
-    def start(self, on_level: Callable[[float], None] | None = None, on_done: Callable[[], None] | None = None) -> None:
-        """Record until stop(). on_done fires once, on its own thread, after speech then quiet."""
+    def start(self, on_level: Callable[[float], None] | None = None, on_done: Callable[[], None] | None = None,
+              continuous: bool = False) -> None:
+        """Record until stop(). on_done fires on its own thread after speech then quiet, or after MAX_SECONDS.
+
+        By default it fires once. With continuous=True it fires after every sentence, and take()
+        hands over that sentence while recording goes on.
+        """
         import numpy as np
         import sounddevice as sd
 
@@ -51,9 +56,13 @@ class Recorder:
         started, heard, quiet_since, fired = time.monotonic(), False, None, False
 
         def finish() -> None:
-            nonlocal fired
-            if not fired and on_done is not None:
-                fired = True
+            nonlocal fired, started, heard, quiet_since
+            if continuous:  # listen for the next sentence
+                started, heard, quiet_since = time.monotonic(), False, None
+            elif fired:
+                return
+            fired = True
+            if on_done is not None:
                 threading.Thread(target=on_done, daemon=True).start()  # never stop the stream from its callback
 
         def callback(indata, frames, time_info, status):
@@ -76,6 +85,15 @@ class Recorder:
         self._stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", callback=callback,
                                       blocksize=SAMPLE_RATE // 20)
         self._stream.start()
+
+    def take(self) -> bytes:
+        """The audio recorded since the last take(), as a WAV file; recording goes on."""
+        import numpy as np
+
+        with self._lock:
+            chunks, self._chunks = self._chunks, []
+        audio = np.concatenate(chunks) if chunks else np.zeros((0, 1), dtype="int16")
+        return to_wav(audio.tobytes())
 
     def stop(self) -> bytes:
         """Stop recording and return the audio as a WAV file."""

@@ -262,6 +262,7 @@ class Engine:
         self.emit({"type": "finished", "answer": answer})
 
     def stop(self, msg: dict) -> None:
+        self._end_listening()  # stopping ends the whole session, talking included
         if not self.running or self.agent is None:
             return
         self.agent.stop()
@@ -283,14 +284,14 @@ class Engine:
         self.emit({"type": "recording", "on": True})
         try:
             self.recorder.start(on_level=lambda level: self.emit({"type": "level", "value": round(level, 3)}),
-                                on_done=lambda: self.voice_stop({}))
+                                on_done=self._sentence_done, continuous=True)
         except Exception as e:  # no microphone, or it is in use
             self.recording = False
             self.emit({"type": "recording", "on": False})
             self.emit({"type": "error", "text": f"Could not open the microphone: {e}"})
 
     def voice_stop(self, msg: dict) -> None:
-        """Stop listening; transcribe and run what was said, unless the user cancelled."""
+        """Stop listening; transcribe and run the last words, unless the user cancelled."""
         if not self.recording:
             return
         self.recording = False
@@ -300,18 +301,34 @@ class Engine:
             return
         threading.Thread(target=self._hear, args=(wav,), daemon=True).start()
 
-    def _hear(self, wav: bytes) -> None:
+    def _sentence_done(self) -> None:
+        """The speaker paused: act on that sentence while the microphone keeps listening for the next."""
+        if not self.recording:
+            return
+        wav = self.recorder.take()
+        threading.Thread(target=self._hear, args=(wav, True), daemon=True).start()
+
+    def _end_listening(self) -> None:
+        if self.recording:
+            self.recording = False
+            self.recorder.stop()
+            self.emit({"type": "recording", "on": False})
+
+    def _hear(self, wav: bytes, listening: bool = False) -> None:
         try:
             text = self.transcribe(wav)
         except Exception as e:
             log.exception("transcription failed")
             self.emit({"type": "error", "text": f"Could not transcribe: {e}"})
             return
+        if not text:  # silence: a long one ends the session
+            if listening:
+                self._end_listening()
+            else:
+                self.emit({"type": "status", "text": "I didn't catch that"})
+            return
         self.emit({"type": "transcript", "text": text})
-        if text:
-            self.run_task({"text": text})
-        else:
-            self.emit({"type": "status", "text": "I didn't catch that"})
+        self.run_task({"text": text})  # a new task, or a change to the running one
 
     def new_chat(self, _msg: dict) -> None:
         if not self.running and self.agent is not None:

@@ -182,20 +182,29 @@ def test_simple_commands_are_answered_without_the_model():
 
 
 class FakeRecorder:
+    """Each take() hands over the next sentence; on_done() plays the speaker going quiet."""
+
     def __init__(self):
         self.on_done = None
+        self.open = False
 
-    def start(self, on_level, on_done):
+    def start(self, on_level, on_done, continuous=False):
         on_level(0.05)
         self.on_done = on_done
+        self.open = True
+
+    def take(self):
+        return b"wav"
 
     def stop(self):
+        self.open = False
         return b"wav"
 
 
-def with_voice(shell, said):
+def with_voice(shell, *said):
+    sentences = list(said)
     shell.engine.recorder = FakeRecorder()
-    shell.engine.transcribe = lambda wav: said
+    shell.engine.transcribe = lambda wav: sentences.pop(0) if sentences else ""
     return shell.engine.recorder
 
 
@@ -255,3 +264,44 @@ def test_custom_instructions_are_saved_and_checked():
     assert shell.reply_to(2)["result"]["config"]["instructions"] == "Answer in Hindi."
     shell.send(type="settings.save", id=3, provider="openai", instructions="x" * 5000)
     assert shell.reply_to(3)["ok"] is False
+
+
+def test_it_keeps_listening_so_a_second_sentence_changes_the_running_task():
+    shell = Shell([
+        reply(calls=[tool_call("1", "type_text", json.dumps({"text": "Dear Sam"}))]),
+        reply("Wrote it to Alex."),
+    ], confirm_all=True)
+    recorder = with_voice(shell, "write an email to Sam", "no, to Alex")
+    shell.send(type="voice.start")
+    recorder.on_done()  # first sentence: the task starts
+    assert shell.next("transcript")["text"] == "write an email to Sam"
+    shell.next("confirm")  # mid-task, still listening
+    assert recorder.open
+    recorder.on_done()  # second sentence
+    assert shell.next("transcript")["text"] == "no, to Alex"
+    assert shell.next("status")["text"] == "Got it"
+    shell.send(type="task.confirm", ok=True)
+    assert shell.next("finished")["answer"] == "Wrote it to Alex."
+    assert "no, to Alex" in json.dumps(shell.client.requests[1]["messages"])
+
+
+def test_a_long_silence_ends_listening():
+    shell = Shell()
+    recorder = with_voice(shell)  # nothing is said
+    shell.send(type="voice.start")
+    shell.next("recording")
+    recorder.on_done()
+    assert shell.next("recording")["on"] is False
+    assert not recorder.open
+    assert shell.client.requests == []
+
+
+def test_stopping_the_task_stops_listening():
+    shell = Shell([reply(calls=[tool_call("1", "type_text", json.dumps({"text": "x"}))])], confirm_all=True)
+    recorder = with_voice(shell, "type x")
+    shell.send(type="voice.start")
+    recorder.on_done()
+    shell.next("confirm")
+    shell.send(type="task.stop")
+    assert not recorder.open
+    shell.next("finished")

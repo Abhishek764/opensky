@@ -135,3 +135,18 @@ def test_local_provider_needs_no_key(monkeypatch):
 def test_to_wav_header():
     wav = to_wav(b"\x00\x00" * 160)
     assert wav[:4] == b"RIFF" and wav[8:12] == b"WAVE"
+
+
+def test_take_hands_over_one_sentence_and_keeps_recording():
+    import io
+    import wave
+
+    import numpy as np
+
+    from opensky.voice import Recorder
+
+    rec = Recorder()
+    rec._chunks = [np.ones((800, 1), dtype="int16"), np.ones((800, 1), dtype="int16")]
+    with wave.open(io.BytesIO(rec.take())) as w:
+        assert w.getnframes() == 1600
+    assert rec._chunks == []  # the next sentence starts empty
