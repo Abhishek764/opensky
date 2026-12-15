@@ -54,7 +54,7 @@ through Ollama or LM Studio.
 | **You stay in charge** | Press `Esc` twice, hit **Stop**, or press the shortcut again to stop. Use your mouse or keyboard and it pauses, then carries on once you stop. Talk or type while it works to change what it does. |
 | **Reviews risky steps** | Sending, posting, paying, deleting and similar actions wait for your **Allow**. |
 | **Fast loop** | Chains several actions per turn and gets a fresh screenshot automatically after each batch, so it never wastes a round trip asking to look. |
-| **Private by default** | Screenshots go only to the model provider you configure, or nowhere at all with a local model. Nothing is stored. |
+| **Private by default** | Screenshots go only to the model provider you configure, or nowhere at all with a local model. Screenshots and sound are never stored, and the log (`~/.opensky/logs`) leaves out what you say; set `OPENSKY_LOG_WORDS=1` to include it while debugging. |
 
 Full comparison with Skydive: [docs/SKYDIVE.md](docs/SKYDIVE.md).
 

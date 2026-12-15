@@ -26,7 +26,7 @@ from opensky.screen import capture
 from opensky.tools import ToolBox
 from opensky.ui.bar import CommandBar
 from opensky.ui.overlay import Overlay
-from opensky.logs import setup_logging
+from opensky.logs import private, setup_logging
 from opensky.ui.settings import SettingsDialog
 from opensky.ui.single import InstanceServer, notify_running
 from opensky.ui.tray import app_icon, make_tray
@@ -257,7 +257,10 @@ class OpenSkyApp:
         threading.Thread(target=work, daemon=True).start()
 
     def _on_event(self, kind: str, text: str) -> None:
-        log.info("%s: %s", kind, text[:300])
+        shown = text if kind in ("status", "error") else private(text)
+        if kind == "tool":  # by name: what it types or opens is the user's business
+            shown = f"{text.split('(')[0]} {shown}"
+        log.info("%s: %s", kind, shown)
         if kind == "tool":
             self.bar.set_status(f"→ {text[:110]}")
         elif kind in ("status", "error"):

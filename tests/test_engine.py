@@ -465,3 +465,33 @@ def test_no_with_a_correction_denies_and_passes_the_correction_on():
     assert shell.next("finished")["answer"] == "Wrote to Alex instead."
     assert shell.executor.calls == []
     assert "write to Alex" in json.dumps(shell.client.requests[1]["messages"])
+
+
+def test_the_log_says_what_happened_but_not_what_was_said(caplog, monkeypatch):
+    monkeypatch.delenv("OPENSKY_LOG_WORDS", raising=False)
+    caplog.set_level("DEBUG")
+    shell = Shell([reply("Your card ends in 4111.")])
+    recorder = with_voice(shell, "my card number is 4111")
+    shell.send(type="voice.start")
+    recorder.on_done()
+    shell.next("finished")
+    _logged(caplog, "answer after")
+    assert "4111" not in caplog.text
+    assert "heard: (22 characters)" in caplog.text and "task: (22 characters)" in caplog.text
+
+
+def test_words_are_logged_when_asked_for(caplog, monkeypatch):
+    monkeypatch.setenv("OPENSKY_LOG_WORDS", "1")
+    caplog.set_level("INFO")
+    shell = Shell([reply("Three.")])
+    shell.send(type="task.run", text="what time is it")
+    shell.next("finished")
+    _logged(caplog, "answer after")
+    assert "task: what time is it" in caplog.text and ": Three." in caplog.text
+
+
+def _logged(caplog, text):
+    end = time.monotonic() + 5
+    while text not in caplog.text:
+        assert time.monotonic() < end, f"never logged {text!r}"
+        time.sleep(0.005)
