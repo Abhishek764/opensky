@@ -111,11 +111,15 @@ npm start
 Set `OPENSKY_PYTHON` to use a different Python. OpenSky's windows are hidden
 from screenshots; set `OPENSKY_SHOW_IN_CAPTURE=1` when you want to capture them.
 
-The desktop app is voice first: press the shortcut and say what you want. Each
-time you pause, OpenSky acts on what you just said and keeps listening, so it
-starts on the first step while you are still explaining the rest, and anything
-you say next changes the task under way. You never have to type. Listening ends
-when you press the mic, press Stop, or stay quiet for 20 seconds. Speech is turned into text on your PC with Whisper
+The desktop app is driven by voice alone, and it is always listening: there is
+nothing to type. Start a sentence with "Sky" ("Sky, open my downloads"), or
+press the shortcut first, and OpenSky acts on it as soon as you pause. While it
+works, anything you say changes the task under way, so it can start on the
+first step while you are still explaining the rest. When it asks before a risky
+step, say "yes" or "no" ("no, send it to Alex" works too). The mic button turns
+the microphone off and on. Speech that doesn't start with "Sky" is ignored, so
+talk in the room doesn't turn into clicks; turn that off in Settings to have
+every sentence acted on. Speech is turned into text on your PC with Whisper
 (`tiny.en`), no key needed: about 0.8 s for a three-second sentence on a laptop
 CPU. Turn off *Start listening when the bar opens* in Settings to type instead.
 "Open Chrome" and similar commands skip the model and open the app you named
@@ -194,7 +198,7 @@ API keys are never written to this file; keep them in environment variables.
 | `confirm_all_actions` | `false` | Review every action, not only sensitive ones. |
 | `mouse_interrupt` | `true` | Pause while you use the mouse or keyboard, then carry on. |
 | `grab_selection` | `true` | Read your selected text when summoned. |
-| `voice_first` | `true` | Desktop app: start listening as soon as the bar opens. |
+| `wake_word` | `true` | Desktop app: with no task running, act only on sentences that start with "Sky". |
 | `instructions` | `""` | Your own rules for every task, such as "answer in Hindi". |
 | `max_steps` | `30` | Model turns per task. |
 | `screenshot_max_width` | `1280` | Screenshots are scaled to this width. |

@@ -118,7 +118,7 @@ async function load(): Promise<void> {
   $('#speed_out').textContent = speedLabel(config.mouse_speed);
   $<HTMLInputElement>('#confirm_all_actions').checked = config.confirm_all_actions;
   $<HTMLInputElement>('#grab_selection').checked = config.grab_selection;
-  $<HTMLInputElement>('#voice_first').checked = config.voice_first;
+  $<HTMLInputElement>('#wake_word').checked = config.wake_word;
   $<HTMLTextAreaElement>('#instructions').value = config.instructions;
   setHotkey(loaded.hotkey);
   select(loaded.providers.find((p) => p.id === config.provider) ?? loaded.providers[0]);
@@ -190,7 +190,7 @@ async function save(): Promise<void> {
       mouse_speed: Number(speed.value),
       confirm_all_actions: $<HTMLInputElement>('#confirm_all_actions').checked,
       grab_selection: $<HTMLInputElement>('#grab_selection').checked,
-      voice_first: $<HTMLInputElement>('#voice_first').checked,
+      wake_word: $<HTMLInputElement>('#wake_word').checked,
       instructions: $<HTMLTextAreaElement>('#instructions').value,
       hotkey: hotkey.dataset.value ?? '',
     })) as { ready: boolean };

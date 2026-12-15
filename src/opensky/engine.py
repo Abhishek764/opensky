@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sys
 import threading
 import time
@@ -85,6 +86,10 @@ def _speed(value, default: float) -> float:
 
 
 MAX_INSTRUCTIONS = 4000
+AWAKE_SECONDS = 10  # after "Sky" alone, or the shortcut, the next sentence needs no wake word
+WAKE = re.compile(r"^\s*(?:(?:hey|hi|ok|okay)[\s,]+)?(?:open\s*sky|sky|skye|skai|skies)\b[\s,.!?:;-]*(.*)$", re.I | re.S)
+YES = re.compile(r"^\s*(?:yes|yeah|yep|yup|allow|do it|go ahead|sure|okay|ok|confirm|approve)\b", re.I)
+NO = re.compile(r"^\s*(?:no|nope|deny|don't|do not|stop|cancel|wait)\b", re.I)
 
 
 def _instructions(value) -> str:
@@ -94,7 +99,7 @@ def _instructions(value) -> str:
     return text
 
 
-SETTABLE = ("provider", "model", "base_url", "mouse_speed", "confirm_all_actions", "grab_selection", "voice_first",
+SETTABLE = ("provider", "model", "base_url", "mouse_speed", "confirm_all_actions", "grab_selection", "wake_word",
             "instructions")
 
 
@@ -134,6 +139,8 @@ class Engine:
     recorder: Any = None  # voice.Recorder, or None when there is no microphone support
     transcribe: Callable[[bytes], str] | None = None
     recording: bool = False
+    awake_until: float = 0.0  # until then a sentence needs no wake word
+    asking: bool = False  # a review is waiting for Allow or Deny
     agent: Any = None
     running: bool = False
     context: dict = field(default_factory=dict)
@@ -174,7 +181,8 @@ class Engine:
     # -- commands ----------------------------------------------------------------
 
     def hello(self, _msg: dict) -> dict:
-        return {"version": __version__, "ready": is_ready(self.cfg), "voice": self.recorder is not None}
+        return {"version": __version__, "ready": is_ready(self.cfg), "voice": self.recorder is not None,
+                "listening": self.recording}
 
     def get_settings(self, _msg: dict) -> dict:
         return {"config": {k: getattr(self.cfg, k) for k in SETTABLE}, "hotkey": self.cfg.hotkey, "providers": providers(),
@@ -193,7 +201,7 @@ class Engine:
             "mouse_speed": _speed(msg.get("mouse_speed", cfg.mouse_speed), cfg.mouse_speed),
             "confirm_all_actions": bool(msg.get("confirm_all_actions", cfg.confirm_all_actions)),
             "grab_selection": bool(msg.get("grab_selection", cfg.grab_selection)),
-            "voice_first": bool(msg.get("voice_first", cfg.voice_first)),
+            "wake_word": bool(msg.get("wake_word", cfg.wake_word)),
             "instructions": _instructions(msg.get("instructions", cfg.instructions)),
         }
         for name, value in changes.items():
@@ -266,7 +274,6 @@ class Engine:
         self.emit({"type": "finished", "answer": answer})
 
     def stop(self, msg: dict) -> None:
-        self._end_listening()  # stopping ends the whole session, talking included
         if not self.running or self.agent is None:
             return
         self.agent.stop()
@@ -279,6 +286,15 @@ class Engine:
         self._confirm.set()
 
     def voice_start(self, _msg: dict) -> None:
+        """The mic button or the shortcut: listen, and take the next sentence as meant for OpenSky."""
+        self.wake()
+        self.listen()
+
+    def wake(self) -> None:
+        self.awake_until = time.monotonic() + AWAKE_SECONDS
+
+    def listen(self) -> None:
+        """Open the microphone for good: every sentence is heard until the user mutes it."""
         if self.recording:
             return
         if self.recorder is None or self.transcribe is None:
@@ -303,6 +319,7 @@ class Engine:
         self.emit({"type": "recording", "on": False})
         if msg.get("cancel"):
             return
+        self.wake()  # the last words before the mic button are meant for OpenSky
         threading.Thread(target=self._hear, args=(wav,), daemon=True).start()
 
     def _sentence_done(self) -> None:
@@ -325,13 +342,31 @@ class Engine:
             log.exception("transcription failed")
             self.emit({"type": "error", "text": f"Could not transcribe: {e}"})
             return
-        if not text:  # silence: a long one ends the session
-            if listening:
-                self._end_listening()
-            else:
+        if not text:  # silence, or noise
+            if not listening:
                 self.emit({"type": "status", "text": "I didn't catch that"})
             return
         log.info("heard: %s", text)
+        if self.asking:  # a review is open: yes or no answers it, anything else waits for the next turn
+            answer = YES.match(text) or NO.match(text)
+            if answer is None:
+                self.run_task({"text": text})
+                return
+            rest = text[answer.end():].strip(" ,.!?")
+            if NO.match(text) and rest:  # "no, write to Alex": deny, and say what to do instead
+                self.run_task({"text": rest})
+            self.confirm_answer({"ok": bool(YES.match(text))})
+            return
+        if not self.running and self.cfg.wake_word and time.monotonic() > self.awake_until:
+            match = WAKE.match(text)
+            if match is None:  # not said to OpenSky
+                return
+            text = match.group(1).strip()
+            if not text:  # "Sky." alone: show the bar; the next sentence is the task
+                self.wake()
+                self.emit({"type": "summon", "label": ""})
+                return
+        self.awake_until = 0.0
         self.emit({"type": "transcript", "text": text})
         self.run_task({"text": text})  # a new task, or a change to the running one
 
@@ -345,8 +380,12 @@ class Engine:
         """Blocks the agent until the user presses Allow or Deny."""
         self._confirm.clear()
         self._confirm_ok = False
+        self.asking = True
         self.emit({"type": "confirm", "text": description})
-        self._confirm.wait(CONFIRM_TIMEOUT)
+        try:
+            self._confirm.wait(CONFIRM_TIMEOUT)
+        finally:
+            self.asking = False
         return self._confirm_ok and not (self.agent and self.agent.stop_event.is_set())
 
 
@@ -504,8 +543,7 @@ def serve() -> int:
         if context.get("selection"):
             label.append(f"Selection: {len(context['selection'])} chars")
         emit({"type": "summon", "label": "  ".join(label)})
-        if engine.cfg.voice_first:
-            engine.voice_start({})
+        engine.voice_start({})  # the shortcut wakes OpenSky: the next sentence needs no "Sky"
 
     def on_takeover(seconds: float) -> None:
         if engine.running and engine.agent is not None:
@@ -536,6 +574,7 @@ def serve() -> int:
     engine.on_saved = on_saved
     monitor.start()
     emit({"type": "ready", **engine.hello({})})
+    engine.listen()  # always on: OpenSky is driven by voice
     engine.prewarm()
     for line in sys.stdin:
         if line.strip():

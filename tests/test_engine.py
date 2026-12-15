@@ -271,37 +271,106 @@ def test_it_keeps_listening_so_a_second_sentence_changes_the_running_task():
         reply(calls=[tool_call("1", "type_text", json.dumps({"text": "Dear Sam"}))]),
         reply("Wrote it to Alex."),
     ], confirm_all=True)
-    recorder = with_voice(shell, "write an email to Sam", "no, to Alex")
+    recorder = with_voice(shell, "write an email to Sam", "and send it to Alex")
     shell.send(type="voice.start")
     recorder.on_done()  # first sentence: the task starts
     assert shell.next("transcript")["text"] == "write an email to Sam"
     shell.next("confirm")  # mid-task, still listening
     assert recorder.open
     recorder.on_done()  # second sentence
-    assert shell.next("transcript")["text"] == "no, to Alex"
-    assert shell.next("status")["text"] == "Got it"
+    time.sleep(0.2)  # a review is open, but this is not a yes or a no: it waits for the next turn
     shell.send(type="task.confirm", ok=True)
     assert shell.next("finished")["answer"] == "Wrote it to Alex."
-    assert "no, to Alex" in json.dumps(shell.client.requests[1]["messages"])
+    assert "and send it to Alex" in json.dumps(shell.client.requests[1]["messages"])
 
 
-def test_a_long_silence_ends_listening():
-    shell = Shell()
-    recorder = with_voice(shell)  # nothing is said
-    shell.send(type="voice.start")
-    shell.next("recording")
+
+
+def always_on(replies=(), wake_word=True, confirm_all=False):
+    cfg = Config(provider="openai", model="m", api_key="sk-test", wake_word=wake_word,
+                 confirm_all_actions=confirm_all)
+    return Shell(replies, cfg=cfg)
+
+
+def test_always_on_acts_only_on_sentences_that_start_with_the_wake_word():
+    shell = always_on([reply("Opened it.")])
+    recorder = with_voice(shell, "turn that music down", "Sky, open the downloads folder")
+    shell.engine.listen()
+    recorder.on_done()  # someone in the room, not talking to OpenSky
     recorder.on_done()
-    assert shell.next("recording")["on"] is False
-    assert not recorder.open
-    assert shell.client.requests == []
+    assert shell.next("transcript")["text"] == "open the downloads folder"
+    assert shell.next("finished")["answer"] == "Opened it."
+    assert len(shell.client.requests) == 1
+    assert "turn that music down" not in json.dumps(shell.client.requests[0]["messages"])
 
 
-def test_stopping_the_task_stops_listening():
-    shell = Shell([reply(calls=[tool_call("1", "type_text", json.dumps({"text": "x"}))])], confirm_all=True)
-    recorder = with_voice(shell, "type x")
-    shell.send(type="voice.start")
+def test_saying_only_the_wake_word_takes_the_next_sentence():
+    shell = always_on([reply("Done.")])
+    recorder = with_voice(shell, "Hey Sky.", "what time is it")
+    shell.engine.listen()
+    recorder.on_done()
+    recorder.on_done()
+    assert shell.next("transcript")["text"] == "what time is it"
+    shell.next("finished")
+
+
+def test_without_the_wake_word_setting_every_sentence_is_a_task():
+    shell = always_on([reply("Done.")], wake_word=False)
+    recorder = with_voice(shell, "open notepad please")
+    shell.engine.listen()
+    recorder.on_done()
+    assert shell.next("transcript")["text"] == "open notepad please"
+    shell.next("finished")
+
+
+def test_silence_never_ends_always_on_listening():
+    shell = always_on()
+    recorder = with_voice(shell)
+    shell.engine.listen()
+    recorder.on_done()
+    recorder.on_done()
+    time.sleep(0.2)
+    assert recorder.open
+
+
+def test_yes_and_no_answer_a_review_by_voice():
+    shell = always_on([
+        reply(calls=[tool_call("1", "type_text", json.dumps({"text": "hi"}))]),
+        reply(calls=[tool_call("2", "type_text", json.dumps({"text": "bye"}))]),
+        reply("One typed, one not."),
+    ], confirm_all=True)
+    recorder = with_voice(shell, "Sky, type hi and bye", "yes please", "no")
+    shell.engine.listen()
+    recorder.on_done()
+    shell.next("confirm")
+    recorder.on_done()  # "yes please"
+    shell.next("confirm")
+    recorder.on_done()  # "no"
+    shell.next("finished")
+    assert [c[0] for c in shell.executor.calls] == ["type"]
+
+
+def test_stopping_a_task_keeps_always_on_listening():
+    shell = always_on([reply(calls=[tool_call("1", "type_text", json.dumps({"text": "x"}))])], confirm_all=True)
+    recorder = with_voice(shell, "Sky, type x")
+    shell.engine.listen()
     recorder.on_done()
     shell.next("confirm")
     shell.send(type="task.stop")
-    assert not recorder.open
     shell.next("finished")
+    assert recorder.open
+
+
+def test_no_with_a_correction_denies_and_passes_the_correction_on():
+    shell = always_on([
+        reply(calls=[tool_call("1", "type_text", json.dumps({"text": "Dear Sam"}))]),
+        reply("Wrote to Alex instead."),
+    ], confirm_all=True)
+    recorder = with_voice(shell, "Sky, write to Sam", "no, write to Alex")
+    shell.engine.listen()
+    recorder.on_done()
+    shell.next("confirm")
+    recorder.on_done()
+    assert shell.next("finished")["answer"] == "Wrote to Alex instead."
+    assert shell.executor.calls == []
+    assert "write to Alex" in json.dumps(shell.client.requests[1]["messages"])
