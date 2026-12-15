@@ -7,7 +7,7 @@ import pytest
 from conftest import FakeClient, FakeExecutor, make_shot, reply, tool_call
 from opensky.agent import Agent
 from opensky.config import Config
-from opensky.engine import Engine, JsonOverlay
+from opensky.engine import QUIT, Engine, JsonOverlay
 from opensky.tools import ToolBox
 
 
@@ -352,6 +352,21 @@ def test_speaking_again_after_a_pause_transcribes_the_whole_sentence():
     recorder.on_done()
     assert shell.next("transcript")["text"] == "open notepad please"
     assert heard == [b"open", b"wav"]
+
+
+@pytest.mark.parametrize("said", ["Quit OpenSky.", "close open sky", "Sky, quit.", "Hey Sky, shut down"])
+def test_saying_quit_opensky_closes_the_app(said):
+    shell = always_on()
+    recorder = with_voice(shell, said)
+    shell.engine.listen()
+    recorder.on_done()
+    shell.next("quit")
+    assert not recorder.open
+
+
+@pytest.mark.parametrize("said", ["quit", "close the window", "Sky, close the tab"])
+def test_other_closing_words_are_not_a_quit(said):
+    assert not QUIT.match(said)
 
 
 def test_silence_never_ends_always_on_listening():

@@ -209,6 +209,9 @@ function route(event: EngineEvent): void {
     case 'ready':
       if (!event.ready) openSettings();
       return;
+    case 'quit': // the user said "Quit OpenSky"
+      app.quit();
+      return;
     default:
       bar?.webContents.send(CHANNELS.event, event);
       settings?.webContents.send(CHANNELS.event, event);

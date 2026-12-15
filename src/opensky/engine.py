@@ -91,6 +91,11 @@ AWAKE_SECONDS = 10  # after "Sky" alone, or the shortcut, the next sentence need
 WAKE = re.compile(r"^\s*(?:(?:hey|hi|ok|okay)[\s,]+)?(?:open\s*sky|sky|skye|skai|skies)\b[\s,.!?:;-]*(.*)$", re.I | re.S)
 YES = re.compile(r"^\s*(?:yes|yeah|yep|yup|allow|do it|go ahead|sure|okay|ok|confirm|approve)\b", re.I)
 NO = re.compile(r"^\s*(?:no|nope|deny|don't|do not|stop|cancel|wait)\b", re.I)
+# Closing OpenSky itself names it, so "quit" or "close the tab" never closes the app.
+QUIT = re.compile(r"^\s*(?:(?:hey|hi|ok|okay)[\s,]+)?(?:"
+                  r"(?:open\s*sky|sky)[\s,]+(?:please\s+)?(?:quit|exit|shut\s+down|close\s+yourself|turn\s+off)"
+                  r"|(?:please\s+)?(?:quit|exit|close|shut\s+down|turn\s+off)\s+open\s*sky"
+                  r")[\s.!]*$", re.I)
 
 
 def _instructions(value) -> str:
@@ -362,6 +367,9 @@ class Engine:
                 self.emit({"type": "status", "text": "I didn't catch that"})
             return
         log.info("heard: %s", text)
+        if QUIT.match(text):
+            self.quit()
+            return
         if self.asking:  # a review is open: yes or no answers it, anything else waits for the next turn
             answer = YES.match(text) or NO.match(text)
             if answer is None:
@@ -384,6 +392,12 @@ class Engine:
         self.awake_until = 0.0
         self.emit({"type": "transcript", "text": text})
         self.run_task({"text": text})  # a new task, or a change to the running one
+
+    def quit(self) -> None:
+        """The user said to close OpenSky: stop work, close the microphone, and tell the app to quit."""
+        self.stop({"why": "Closing"})
+        self._end_listening()
+        self.emit({"type": "quit"})
 
     def new_chat(self, _msg: dict) -> None:
         if not self.running and self.agent is not None:

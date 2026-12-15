@@ -119,7 +119,8 @@ first step while you are still explaining the rest. When it asks before a risky
 step, say "yes" or "no" ("no, send it to Alex" works too). The mic button turns
 the microphone off and on. Speech that doesn't start with "Sky" is ignored, so
 talk in the room doesn't turn into clicks; turn that off in Settings to have
-every sentence acted on.
+every sentence acted on. OpenSky keeps running in the tray until you say "Quit OpenSky" (or
+"Sky, quit") or choose **Quit OpenSky** in the tray menu.
 
 Everyday commands skip the model and happen at once: "make it bigger", "zoom
 out", "scroll down", "go back", "new tab", "close the tab", "copy", "paste",
