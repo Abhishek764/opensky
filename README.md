@@ -51,7 +51,7 @@ through Ollama or LM Studio.
 | **Type or talk** | A floating command bar for text, and push-to-talk voice input. |
 | **Show, don't just tell** | Ask "where's the mute button?" and it points at it. It can circle, box, arrow and label things on a transparent overlay, and show short on-screen captions. |
 | **Knows your context** | Picks up the active window and any text you had selected when you summoned it. |
-| **You stay in charge** | Press `Esc` twice, hit **Stop**, or press the shortcut again to stop. Move your mouse and it steps back immediately. |
+| **You stay in charge** | Press `Esc` twice, hit **Stop**, or press the shortcut again to stop. Use your mouse or keyboard and it pauses, then carries on once you stop. Talk or type while it works to change what it does. |
 | **Reviews risky steps** | Sending, posting, paying, deleting and similar actions wait for your **Allow**. |
 | **Fast loop** | Chains several actions per turn and gets a fresh screenshot automatically after each batch, so it never wastes a round trip asking to look. |
 | **Private by default** | Screenshots go only to the model provider you configure, or nowhere at all with a local model. Nothing is stored. |
@@ -190,9 +190,10 @@ API keys are never written to this file; keep them in environment variables.
 | `hotkey` | `<ctrl>+<alt>+<space>` | Summon / stop shortcut ([pynput format](https://pynput.readthedocs.io/en/latest/keyboard.html#global-hotkeys)) |
 | `mouse_speed` | `0.15` | Seconds per cursor move. `0` is instant; raise it to follow along. |
 | `confirm_all_actions` | `false` | Review every action, not only sensitive ones. |
-| `mouse_interrupt` | `true` | Step back when you move the mouse. |
+| `mouse_interrupt` | `true` | Pause while you use the mouse or keyboard, then carry on. |
 | `grab_selection` | `true` | Read your selected text when summoned. |
 | `voice_first` | `true` | Desktop app: start listening as soon as the bar opens. |
+| `instructions` | `""` | Your own rules for every task, such as "answer in Hindi". |
 | `max_steps` | `30` | Model turns per task. |
 | `screenshot_max_width` | `1280` | Screenshots are scaled to this width. |
 | `grid` | `true` | Draw a faint coordinate grid on screenshots; improves click accuracy. |

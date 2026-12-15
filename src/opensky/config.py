@@ -54,6 +54,7 @@ class Config:
     mouse_interrupt: bool = True
     grab_selection: bool = True
     voice_first: bool = True  # opening the bar starts listening
+    instructions: str = ""  # the user's own rules, added to every task
 
     stt_model: str = "whisper-1"
     stt_base_url: str | None = None

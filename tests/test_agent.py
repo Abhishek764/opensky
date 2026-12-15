@@ -138,3 +138,74 @@ def test_context_included(executor):
     agent.run("summarise", {"window": "Report.docx - Word", "selection": "Q3 revenue rose"}, look=False)
     text = client.requests[0]["messages"][1]["content"][0]["text"]
     assert "Report.docx - Word" in text and "Q3 revenue rose" in text
+
+
+def _texts(message):
+    content = message.get("content") or ""
+    if isinstance(content, str):
+        return content
+    return " ".join(p.get("text", "") for p in content if p.get("type") == "text")
+
+
+def test_what_the_user_says_mid_task_reaches_the_next_turn(executor):
+    client = FakeClient([reply(calls=[tool_call("a", "click", '{"x": 1, "y": 1}')]), reply("Made it red.")])
+    agent, _ = make_agent(client, executor)
+    real_click = executor.click
+
+    def click_and_hear(*a):
+        real_click(*a)
+        agent.steer("actually make it red")
+
+    executor.click = click_and_hear
+    assert agent.run("make the title bigger") == "Made it red."
+    heard = [m for m in client.requests[1]["messages"] if "actually make it red" in _texts(m)]
+    assert len(heard) == 1 and heard[0]["role"] == "user"
+
+
+def test_user_taking_over_pauses_the_batch_then_it_looks_again_and_goes_on(executor):
+    now = [0.0]
+    client = FakeClient(
+        [
+            reply(calls=[tool_call("a", "click", '{"x": 1, "y": 1}'), tool_call("b", "type_text", '{"text": "hi"}')]),
+            reply("Done."),
+        ]
+    )
+    shots = []
+
+    def capture():
+        shots.append(make_shot())
+        return shots[-1]
+
+    box = ToolBox(executor, capture=capture, sleep=lambda s: now.__setitem__(0, now[0] + s))
+    agent = Agent(client, "test-model", box, clock=lambda: now[0])
+    real_click = executor.click
+
+    def click_then_user_grabs_mouse(*a):
+        real_click(*a)
+        agent.hold(1.5)
+
+    executor.click = click_then_user_grabs_mouse
+    assert agent.run("say hi") == "Done."
+    assert [c[0] for c in executor.calls] == ["click"]  # the typing waited for the user
+    assert now[0] >= 1.5  # and the agent waited until they were quiet
+    second = client.requests[1]["messages"]
+    skipped = [m for m in second if m.get("tool_call_id") == "b"]
+    assert "took over" in skipped[0]["content"]
+    assert "used the computer" in _texts(second[-1])
+    assert any(p["type"] == "image_url" for p in second[-1]["content"])  # a fresh look after the pause
+
+
+def test_stop_ends_a_pause(executor):
+    client = FakeClient([reply(calls=[tool_call("a", "click", '{"x": 1, "y": 1}')])])
+    box = ToolBox(executor, capture=make_shot, sleep=lambda s: agent.stop())
+    agent = Agent(client, "test-model", box, clock=lambda: 0.0)
+    executor.click = lambda *a: agent.hold(5)
+    assert agent.run("click") == "Stopped."
+
+
+def test_custom_instructions_join_the_system_prompt(executor):
+    client = FakeClient([reply("Namaste.")])
+    box = ToolBox(executor, capture=make_shot, sleep=lambda s: None)
+    agent = Agent(client, "test-model", box, instructions="Answer in Hindi.")
+    agent.run("hi")
+    assert "Answer in Hindi." in client.requests[0]["messages"][0]["content"]

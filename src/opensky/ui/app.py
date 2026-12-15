@@ -96,6 +96,7 @@ class OpenSkyApp:
             self.executor,
             on_hotkey=self._on_hotkey,
             on_stop=lambda why: self.bridge.stop.emit(why),
+            on_takeover=lambda seconds: self.agent.hold(seconds) if self.running and self.agent else None,
             mouse_interrupt=cfg.mouse_interrupt,
         )
 

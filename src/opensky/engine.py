@@ -83,7 +83,18 @@ def _speed(value, default: float) -> float:
         return default
 
 
-SETTABLE = ("provider", "model", "base_url", "mouse_speed", "confirm_all_actions", "grab_selection", "voice_first")
+MAX_INSTRUCTIONS = 4000
+
+
+def _instructions(value) -> str:
+    text = str(value or "").strip()
+    if len(text) > MAX_INSTRUCTIONS:
+        raise ValueError(f"custom instructions are limited to {MAX_INSTRUCTIONS} characters")
+    return text
+
+
+SETTABLE = ("provider", "model", "base_url", "mouse_speed", "confirm_all_actions", "grab_selection", "voice_first",
+            "instructions")
 
 
 def providers() -> list[dict]:
@@ -182,6 +193,7 @@ class Engine:
             "confirm_all_actions": bool(msg.get("confirm_all_actions", cfg.confirm_all_actions)),
             "grab_selection": bool(msg.get("grab_selection", cfg.grab_selection)),
             "voice_first": bool(msg.get("voice_first", cfg.voice_first)),
+            "instructions": _instructions(msg.get("instructions", cfg.instructions)),
         }
         for name, value in changes.items():
             setattr(cfg, name, value)
@@ -217,7 +229,11 @@ class Engine:
 
     def run_task(self, msg: dict) -> None:
         text = str(msg.get("text", "")).strip()
-        if not text or self.running:
+        if not text:
+            return
+        if self.running:  # said or typed mid-task: it steers the task under way
+            self.agent.steer(text)
+            self.emit({"type": "status", "text": "Got it"})
             return
         answer = self.quick(text)
         if answer is not None:
@@ -258,7 +274,7 @@ class Engine:
         self._confirm.set()
 
     def voice_start(self, _msg: dict) -> None:
-        if self.recording or self.running:
+        if self.recording:
             return
         if self.recorder is None or self.transcribe is None:
             self.emit({"type": "status", "text": 'Voice needs: pip install "opensky[voice]"'})
@@ -429,9 +445,10 @@ def serve() -> int:
 
         agent = Agent(make_client(engine.cfg), model, toolbox, max_steps=engine.cfg.max_steps,
                       keep_screenshots=engine.cfg.keep_screenshots, settle_seconds=engine.cfg.settle_seconds,
-                      confirm=confirm, confirm_all=engine.cfg.confirm_all_actions, on_event=engine.on_agent_event)
-        if previous is not None:
-            agent.messages = previous.messages
+                      confirm=confirm, confirm_all=engine.cfg.confirm_all_actions, on_event=engine.on_agent_event,
+                      instructions=engine.cfg.instructions)
+        if previous is not None:  # same conversation, current system prompt
+            agent.messages = [agent.messages[0], *previous.messages[1:]]
         return agent
 
     engine = Engine(cfg, emit, make_agent)
@@ -468,8 +485,12 @@ def serve() -> int:
         if engine.cfg.voice_first:
             engine.voice_start({})
 
-    monitor = InputMonitor(cfg.hotkey, executor, on_hotkey=on_hotkey,
-                           on_stop=lambda why: engine.stop({"why": why}), mouse_interrupt=cfg.mouse_interrupt)
+    def on_takeover(seconds: float) -> None:
+        if engine.running and engine.agent is not None:
+            engine.agent.hold(seconds)
+
+    monitor = InputMonitor(cfg.hotkey, executor, on_hotkey=on_hotkey, on_stop=lambda why: engine.stop({"why": why}),
+                           on_takeover=on_takeover, mouse_interrupt=cfg.mouse_interrupt)
 
     # Focus goes back to the user's app before the agent acts; Esc and mouse watch it.
     original_work = engine._work

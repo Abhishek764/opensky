@@ -230,3 +230,28 @@ def test_silence_is_not_a_task():
     shell.send(type="voice.stop")
     assert "catch" in shell.next("status")["text"]
     assert shell.client.requests == []
+
+
+def test_talking_or_typing_during_a_task_steers_it_instead_of_starting_another():
+    shell = Shell([
+        reply(calls=[tool_call("1", "type_text", json.dumps({"text": "hello"}))]),
+        reply("Made it red."),
+    ], confirm_all=True)
+    shell.send(type="task.run", text="make the title bigger")
+    shell.next("confirm")  # the task is mid-way
+    shell.send(type="task.run", text="actually make it red")
+    shell.send(type="task.confirm", ok=True)
+    assert shell.next("finished")["answer"] == "Made it red."
+    assert len(shell.client.requests) == 2
+    assert "actually make it red" in json.dumps(shell.client.requests[1]["messages"])
+
+
+def test_custom_instructions_are_saved_and_checked():
+    shell = Shell()
+    shell.send(type="settings.save", id=1, provider="openai", instructions="  Answer in Hindi.  ")
+    assert shell.reply_to(1)["ok"] is True
+    assert shell.saved[-1].instructions == "Answer in Hindi."
+    shell.send(type="settings.get", id=2)
+    assert shell.reply_to(2)["result"]["config"]["instructions"] == "Answer in Hindi."
+    shell.send(type="settings.save", id=3, provider="openai", instructions="x" * 5000)
+    assert shell.reply_to(3)["ok"] is False
