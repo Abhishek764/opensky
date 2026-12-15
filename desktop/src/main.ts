@@ -27,6 +27,7 @@ let overlay: BrowserWindow | null = null;
 let settings: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let barMode: BarMode = 'idle';
+let listening = false;
 const engine = new Engine(engineCommand());
 const hideFromCapture = !process.env.OPENSKY_SHOW_IN_CAPTURE; // set it to take screenshots of OpenSky itself
 
@@ -97,7 +98,7 @@ function createBar(): void {
   bar.setAlwaysOnTop(true, 'screen-saver');
   bar.setContentProtection(hideFromCapture);
   bar.on('blur', () => {
-    if (barMode === 'idle' || barMode === 'done') bar?.hide();
+    if (!listening && (barMode === 'idle' || barMode === 'done')) bar?.hide();
   });
 }
 
@@ -194,6 +195,13 @@ function route(event: EngineEvent): void {
       return;
     case 'working':
       overlay?.webContents.send(CHANNELS.event, event);
+      bar?.webContents.send(CHANNELS.event, event);
+      return;
+    case 'level':
+      bar?.webContents.send(CHANNELS.event, event);
+      return;
+    case 'recording':
+      listening = Boolean(event.on);
       bar?.webContents.send(CHANNELS.event, event);
       return;
     case 'ready':

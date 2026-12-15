@@ -111,6 +111,15 @@ npm start
 Set `OPENSKY_PYTHON` to use a different Python. OpenSky's windows are hidden
 from screenshots; set `OPENSKY_SHOW_IN_CAPTURE=1` when you want to capture them.
 
+The desktop app is voice first: press the shortcut, say what you want, and stop
+talking. It stops listening after a short pause and starts the task, so you
+never have to type. Speech is turned into text on your PC with Whisper
+(`tiny.en`), no key needed: about 0.8 s for a three-second sentence on a laptop
+CPU. Turn off *Start listening when the bar opens* in Settings to type instead.
+"Open Chrome" and similar commands skip the model and open the app you named
+in about a millisecond; if that app isn't on the PC, OpenSky says so instead of
+opening a different one.
+
 ### Platform notes
 
 - **macOS:** allow your terminal (or Python) under *System Settings → Privacy & Security* for **Screen Recording** and **Accessibility**, then restart it.
@@ -166,8 +175,9 @@ Any other OpenAI-compatible server: set `base_url` and `model` in the config.
 `OPENSKY_API_KEY`, `OPENSKY_PROVIDER`, `OPENSKY_MODEL` and `OPENSKY_BASE_URL`
 override the file.
 
-Voice uses a speech-to-text endpoint (`/audio/transcriptions`). OpenAI and Groq
-both offer one; set `stt_base_url`, `stt_api_key` and `stt_model` to use a
+Voice runs on your PC with faster-whisper when the `voice` extra is installed.
+Without it, voice uses a speech-to-text endpoint (`/audio/transcriptions`).
+OpenAI and Groq both offer one; set `stt_base_url`, `stt_api_key` and `stt_model` to use a
 different provider from the main model.
 
 ## Configuration
@@ -182,6 +192,7 @@ API keys are never written to this file; keep them in environment variables.
 | `confirm_all_actions` | `false` | Review every action, not only sensitive ones. |
 | `mouse_interrupt` | `true` | Step back when you move the mouse. |
 | `grab_selection` | `true` | Read your selected text when summoned. |
+| `voice_first` | `true` | Desktop app: start listening as soon as the bar opens. |
 | `max_steps` | `30` | Model turns per task. |
 | `screenshot_max_width` | `1280` | Screenshots are scaled to this width. |
 | `grid` | `true` | Draw a faint coordinate grid on screenshots; improves click accuracy. |

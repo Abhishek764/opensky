@@ -179,3 +179,54 @@ def test_simple_commands_are_answered_without_the_model():
     shell.send(type="task.run", text="open chrome")
     assert shell.next("finished")["answer"] == "Opened chrome."
     assert shell.client.requests == []
+
+
+class FakeRecorder:
+    def __init__(self):
+        self.on_done = None
+
+    def start(self, on_level, on_done):
+        on_level(0.05)
+        self.on_done = on_done
+
+    def stop(self):
+        return b"wav"
+
+
+def with_voice(shell, said):
+    shell.engine.recorder = FakeRecorder()
+    shell.engine.transcribe = lambda wav: said
+    return shell.engine.recorder
+
+
+def test_speaking_runs_the_task_when_the_speaker_goes_quiet():
+    shell = Shell([reply("Hello there.")])
+    recorder = with_voice(shell, "say hello")
+    shell.send(type="voice.start")
+    assert shell.next("recording")["on"] is True
+    assert shell.next("level")["value"] == 0.05
+    recorder.on_done()  # silence detected
+    assert shell.next("transcript")["text"] == "say hello"
+    assert shell.next("finished")["answer"] == "Hello there."
+    assert "say hello" in json.dumps(shell.client.requests[0]["messages"])
+
+
+def test_cancelled_recording_runs_nothing():
+    shell = Shell()
+    with_voice(shell, "delete everything")
+    shell.send(type="voice.start")
+    shell.send(type="voice.stop", cancel=True)
+    assert shell.next("recording")["on"] is True
+    assert shell.next("recording")["on"] is False
+    with pytest.raises(AssertionError):
+        shell.next("transcript", timeout=0.3)
+    assert shell.client.requests == []
+
+
+def test_silence_is_not_a_task():
+    shell = Shell()
+    with_voice(shell, "")
+    shell.send(type="voice.start")
+    shell.send(type="voice.stop")
+    assert "catch" in shell.next("status")["text"]
+    assert shell.client.requests == []

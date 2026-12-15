@@ -83,7 +83,7 @@ def _speed(value, default: float) -> float:
         return default
 
 
-SETTABLE = ("provider", "model", "base_url", "mouse_speed", "confirm_all_actions", "grab_selection")
+SETTABLE = ("provider", "model", "base_url", "mouse_speed", "confirm_all_actions", "grab_selection", "voice_first")
 
 
 def providers() -> list[dict]:
@@ -119,6 +119,9 @@ class Engine:
     save: Callable[[Config], Any] = save_config
     on_saved: Callable[[Config], Any] = lambda cfg: None  # e.g. re-register the hotkey
     quick: Callable[[str], str | None] = lambda text: None  # answers simple commands without the model
+    recorder: Any = None  # voice.Recorder, or None when there is no microphone support
+    transcribe: Callable[[bytes], str] | None = None
+    recording: bool = False
     agent: Any = None
     running: bool = False
     context: dict = field(default_factory=dict)
@@ -159,7 +162,7 @@ class Engine:
     # -- commands ----------------------------------------------------------------
 
     def hello(self, _msg: dict) -> dict:
-        return {"version": __version__, "ready": is_ready(self.cfg)}
+        return {"version": __version__, "ready": is_ready(self.cfg), "voice": self.recorder is not None}
 
     def get_settings(self, _msg: dict) -> dict:
         return {"config": {k: getattr(self.cfg, k) for k in SETTABLE}, "hotkey": self.cfg.hotkey, "providers": providers(),
@@ -178,6 +181,7 @@ class Engine:
             "mouse_speed": _speed(msg.get("mouse_speed", cfg.mouse_speed), cfg.mouse_speed),
             "confirm_all_actions": bool(msg.get("confirm_all_actions", cfg.confirm_all_actions)),
             "grab_selection": bool(msg.get("grab_selection", cfg.grab_selection)),
+            "voice_first": bool(msg.get("voice_first", cfg.voice_first)),
         }
         for name, value in changes.items():
             setattr(cfg, name, value)
@@ -253,6 +257,46 @@ class Engine:
         self._confirm_ok = bool(msg.get("ok"))
         self._confirm.set()
 
+    def voice_start(self, _msg: dict) -> None:
+        if self.recording or self.running:
+            return
+        if self.recorder is None or self.transcribe is None:
+            self.emit({"type": "status", "text": 'Voice needs: pip install "opensky[voice]"'})
+            return
+        self.recording = True
+        self.emit({"type": "recording", "on": True})
+        try:
+            self.recorder.start(on_level=lambda level: self.emit({"type": "level", "value": round(level, 3)}),
+                                on_done=lambda: self.voice_stop({}))
+        except Exception as e:  # no microphone, or it is in use
+            self.recording = False
+            self.emit({"type": "recording", "on": False})
+            self.emit({"type": "error", "text": f"Could not open the microphone: {e}"})
+
+    def voice_stop(self, msg: dict) -> None:
+        """Stop listening; transcribe and run what was said, unless the user cancelled."""
+        if not self.recording:
+            return
+        self.recording = False
+        wav = self.recorder.stop()
+        self.emit({"type": "recording", "on": False})
+        if msg.get("cancel"):
+            return
+        threading.Thread(target=self._hear, args=(wav,), daemon=True).start()
+
+    def _hear(self, wav: bytes) -> None:
+        try:
+            text = self.transcribe(wav)
+        except Exception as e:
+            log.exception("transcription failed")
+            self.emit({"type": "error", "text": f"Could not transcribe: {e}"})
+            return
+        self.emit({"type": "transcript", "text": text})
+        if text:
+            self.run_task({"text": text})
+        else:
+            self.emit({"type": "status", "text": "I didn't catch that"})
+
     def new_chat(self, _msg: dict) -> None:
         if not self.running and self.agent is not None:
             self.agent.reset()
@@ -277,7 +321,29 @@ COMMANDS: dict[str, Callable[[Engine, dict], Any]] = {
     "task.stop": Engine.stop,
     "task.confirm": Engine.confirm_answer,
     "chat.new": Engine.new_chat,
+    "voice.start": Engine.voice_start,
+    "voice.stop": Engine.voice_stop,
 }
+
+
+def _wire_voice(engine: Engine) -> None:
+    """Microphone plus the fastest transcriber available: Whisper on this PC, else the provider's API."""
+    from opensky import voice
+
+    if not voice.available():
+        return
+    if voice.local_available():
+        whisper = voice.LocalWhisper()
+        engine.transcribe = whisper.transcribe
+        threading.Thread(target=_quietly, args=(whisper.warm,), daemon=True).start()
+    else:
+        from opensky.llm import make_stt_client
+
+        def cloud(wav: bytes) -> str:
+            return voice.transcribe(make_stt_client(engine.cfg), engine.cfg.stt_model, wav)
+
+        engine.transcribe = cloud
+    engine.recorder = voice.Recorder()
 
 
 def _quietly(fn: Callable[[], Any]) -> None:
@@ -385,6 +451,7 @@ def serve() -> int:
         return f"Opened {name}."
 
     engine.quick = quick
+    _wire_voice(engine)
 
     def on_hotkey() -> None:
         if engine.running:
@@ -398,6 +465,8 @@ def serve() -> int:
         if context.get("selection"):
             label.append(f"Selection: {len(context['selection'])} chars")
         emit({"type": "summon", "label": "  ".join(label)})
+        if engine.cfg.voice_first:
+            engine.voice_start({})
 
     monitor = InputMonitor(cfg.hotkey, executor, on_hotkey=on_hotkey,
                            on_stop=lambda why: engine.stop({"why": why}), mouse_interrupt=cfg.mouse_interrupt)

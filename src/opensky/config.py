@@ -53,6 +53,7 @@ class Config:
     confirm_all_actions: bool = False
     mouse_interrupt: bool = True
     grab_selection: bool = True
+    voice_first: bool = True  # opening the bar starts listening
 
     stt_model: str = "whisper-1"
     stt_base_url: str | None = None

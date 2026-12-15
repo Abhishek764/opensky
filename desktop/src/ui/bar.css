@@ -54,6 +54,57 @@ body.bar-page {
   color: var(--muted);
 }
 
+.mic {
+  --level: 0;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out),
+    transform var(--dur-micro) var(--ease-out);
+}
+
+.mic:hover {
+  background: oklch(90% 0.045 225);
+}
+
+.mic:active {
+  transform: scale(0.94);
+}
+
+.mic::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  opacity: 0;
+  transform: scale(calc(1 + var(--level) * 6));
+  transition:
+    transform 80ms linear,
+    opacity var(--dur-short) var(--ease-out);
+}
+
+.bar[data-listening='true'] .mic {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.bar[data-listening='true'] .mic::before {
+  opacity: 0.45;
+}
+
+.bar[data-listening='true'] #task::placeholder {
+  color: var(--accent);
+}
+
 .icon-btn {
   display: grid;
   place-items: center;

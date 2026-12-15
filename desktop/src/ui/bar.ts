@@ -21,6 +21,26 @@ const pillStatus = $('.pill__status');
 $<HTMLImageElement>('.ask__logo').src = logo;
 
 let mode: BarMode = 'idle';
+let listening = false;
+const mic = $<HTMLButtonElement>('.mic');
+const PLACEHOLDER = 'Tell OpenSky what to do';
+
+function setListening(on: boolean): void {
+  listening = on;
+  root.dataset.listening = String(on);
+  mic.setAttribute('aria-pressed', String(on));
+  mic.setAttribute('aria-label', on ? 'Stop listening' : 'Speak');
+  input.placeholder = on ? 'Listening… say what to do' : PLACEHOLDER;
+  if (!on) mic.style.setProperty('--level', '0');
+}
+
+function startWorking(): void {
+  clearRun();
+  context.hidden = true;
+  input.value = '';
+  pillStatus.textContent = 'Looking at the screen';
+  setMode('working');
+}
 
 function setMode(next: BarMode): void {
   mode = next;
@@ -74,7 +94,13 @@ const handlers: Record<string, (event: EngineEvent) => void> = {
     confirmText.textContent = String(event.text ?? '');
     setMode('confirm');
   },
+  recording: (event) => setListening(Boolean(event.on)),
+  level: (event) => mic.style.setProperty('--level', String(Math.min(Number(event.value) || 0, 0.2))),
+  transcript: (event) => {
+    input.value = String(event.text ?? '');
+  },
   working: (event) => {
+    if (event.on && mode !== 'working') startWorking(); // a spoken task starts in the engine
     if (!event.on && (mode === 'working' || mode === 'confirm')) setMode('done'); // also covers an engine restart
   },
   finished: (event) => {
@@ -91,17 +117,15 @@ form.addEventListener('submit', (event) => {
   event.preventDefault();
   const text = input.value.trim();
   if (!text) return;
-  clearRun();
-  context.hidden = true;
-  input.value = '';
-  pillStatus.textContent = 'Looking at the screen';
-  setMode('working');
+  if (listening) api.command('voice.stop', { cancel: true });
+  startWorking();
   api.command('task.run', { text });
 });
 
 document.addEventListener('click', (event) => {
   const action = (event.target as HTMLElement).closest<HTMLElement>('[data-action]')?.dataset.action;
   if (action === 'settings') api.ui('settings:open');
+  if (action === 'mic') api.command(listening ? 'voice.stop' : 'voice.start');
   if (action === 'allow') decide(true);
   if (action === 'deny') decide(false);
   if (action === 'new-chat') {
@@ -113,8 +137,13 @@ document.addEventListener('click', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
-  if (mode === 'confirm') decide(false);
+  if (listening) api.command('voice.stop', { cancel: true });
+  else if (mode === 'confirm') decide(false);
   else if (mode === 'idle' || mode === 'done') api.ui('bar:hide');
+});
+
+input.addEventListener('input', () => {
+  if (listening) api.command('voice.stop', { cancel: true }); // typing instead of talking
 });
 
 new ResizeObserver(sendLayout).observe(card);
