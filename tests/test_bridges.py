@@ -1,0 +1,71 @@
+import json
+from pathlib import Path
+
+from conftest import make_shot
+
+from opensky.agent import Agent
+from opensky.bridges import BACKENDS, CliClient
+from opensky.config import Config
+from opensky.llm import make_client
+from opensky.tools import ToolBox
+
+
+class FakeCli:
+    """Stands in for a vendor CLI: records what it was given, prints scripted replies."""
+
+    def __init__(self, replies, to_file=False):
+        self.replies = list(replies)
+        self.to_file = to_file
+        self.seen = []
+
+    def __call__(self, argv, stdin, cwd: Path):
+        images = [a for a in argv if a.endswith(".png")]
+        self.seen.append({
+            "argv": argv,
+            "prompt": (cwd / "prompt.txt").read_text(encoding="utf-8"),
+            "image_bytes": Path(images[0]).read_bytes()[:8] if images else None,
+        })
+        text = self.replies.pop(0)
+        if self.to_file:
+            (cwd / "reply.txt").write_text(text, encoding="utf-8")
+            return "progress noise the agent must ignore"
+        return text
+
+
+def run_agent(backend_name, replies, executor, to_file=False):
+    cli = FakeCli(replies, to_file=to_file)
+    box = ToolBox(executor, capture=make_shot, sleep=lambda s: None)
+    agent = Agent(CliClient(BACKENDS[backend_name], run=cli), None, box)
+    return agent.run("open the compose window"), cli
+
+
+def test_cli_model_drives_the_agent(executor):
+    click = json.dumps({"say": "", "calls": [{"name": "click", "arguments_json": json.dumps({"x": 10, "y": 20})}]})
+    answer, cli = run_agent("opencode", [click, json.dumps({"say": "Compose is open.", "calls": []})], executor)
+
+    assert answer == "Compose is open."
+    assert executor.calls == [("click", 20, 40, "left", 1)]  # screenshot scale 2.0
+    first = cli.seen[0]
+    assert first["image_bytes"] == b"\x89PNG\r\n\x1a\n"  # the screen goes along as a real PNG
+    assert "open the compose window" in first["prompt"]
+    assert "- click:" in first["prompt"]
+    assert "YOU CALLED: click" in cli.seen[1]["prompt"]  # the next turn sees what it did
+
+
+def test_reply_read_from_output_file(executor):
+    answer, _ = run_agent("chatgpt", [json.dumps({"say": "Nothing to do.", "calls": []})], executor, to_file=True)
+    assert answer == "Nothing to do."
+
+
+def test_json_wrapped_in_prose_or_fences(executor):
+    fenced = 'Sure.\n```json\n{"say": "", "calls": [{"name": "press_keys", "arguments_json": "{\\"keys\\": [\\"ctrl\\", \\"n\\"]}"}]}\n```'
+    answer, _ = run_agent("opencode", [fenced, "All done, no JSON here."], executor)
+    assert executor.calls == [("press", ("ctrl", "n"))]
+    assert answer == "All done, no JSON here."
+
+
+def test_subscription_provider_needs_no_key_or_model():
+    cfg = Config(provider="chatgpt")
+    _, model, _ = cfg.resolve()
+    assert model == ""
+    assert isinstance(make_client(cfg), CliClient)

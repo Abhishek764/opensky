@@ -60,6 +60,10 @@ class Config:
 
     def resolve(self) -> tuple[str, str, str]:
         """Return (base_url, model, api_key) after applying presets and env vars."""
+        from opensky.bridges import BACKENDS
+
+        if self.provider in BACKENDS:  # the vendor's CLI signs in; no key, its own default model
+            return "", self.model or "", "subscription"
         base, model, env = PRESETS.get(self.provider, PRESETS["openai"])
         key = (
             self.api_key

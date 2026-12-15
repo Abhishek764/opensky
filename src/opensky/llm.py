@@ -1,4 +1,4 @@
-"""One client for every provider, through the OpenAI-compatible chat completions API."""
+"""One client for every provider: the OpenAI-compatible chat completions API, or a vendor CLI."""
 
 from __future__ import annotations
 
@@ -6,6 +6,10 @@ from opensky.config import Config
 
 
 def make_client(cfg: Config):
+    from opensky.bridges import BACKENDS, CliClient
+
+    if cfg.provider in BACKENDS:
+        return CliClient(BACKENDS[cfg.provider])
     from openai import OpenAI
 
     base_url, _, key = cfg.resolve()

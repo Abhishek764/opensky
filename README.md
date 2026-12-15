@@ -123,10 +123,24 @@ In the app, open **Settings** (the ⚙ button or the tray icon), pick a
 provider, paste your key and press **Fetch models** to choose from the models
 your key can use. Keys are stored in your OS keychain.
 
-API keys are billed per use by each provider and are separate from chat
-subscriptions such as ChatGPT Plus or Claude Pro, which can't be used by
-third-party apps. To try OpenSky for free, use a Google AI Studio key
-(Gemini has a free tier) or a local model through Ollama.
+### Use a plan you already have, no API key
+
+OpenSky can also think through a vendor's own command-line tool, signed in
+with your account, so there is no API key to fund:
+
+| Plan | `opensky init --provider` | Install and sign in once | Notes |
+| --- | --- | --- | --- |
+| ChatGPT (Plus, Pro, Business) | `chatgpt` | `npm i -g @openai/codex`, then `codex login` | tested; about 10 to 14 s a step |
+| OpenCode | `opencode` | `npm i -g opencode-ai`, then `opencode auth login` | uses the models you set up in OpenCode; pick one with `--model` |
+| Google account | `gemini-cli` | `npm i -g @google/gemini-cli`, then run `gemini` once | Gemini CLI's free tier |
+
+These are slower than an API key, because each step starts the CLI. For the
+fastest steps use an API key with a fast vision model (Gemini Flash, Groq).
+
+Claude Pro and Max can't be used this way: Anthropic doesn't allow other apps
+to sign in with a claude.ai account. Use an Anthropic API key, or Claude
+models through OpenRouter. To try OpenSky for free, use a Google AI Studio
+key (Gemini has a free tier), a local model through Ollama, or the Gemini CLI.
 
 Any other OpenAI-compatible server: set `base_url` and `model` in the config.
 `OPENSKY_API_KEY`, `OPENSKY_PROVIDER`, `OPENSKY_MODEL` and `OPENSKY_BASE_URL`
