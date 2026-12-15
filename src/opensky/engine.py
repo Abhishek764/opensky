@@ -124,6 +124,10 @@ class Engine:
     context: dict = field(default_factory=dict)
     _confirm: threading.Event = field(default_factory=threading.Event)
     _confirm_ok: bool = False
+    _running_agent: Any = None  # the agent a running task is using, whatever settings do
+    _rebuild_after_task: bool = False  # settings changed mid-task: rebuild when it ends
+    _pending_history: list | None = None  # conversation to hand to the next built agent
+    _state_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     # -- protocol --------------------------------------------------------------
 
@@ -186,17 +190,42 @@ class Engine:
             secrets.set_key(provider, key)
         self.save(self.cfg)
         self.on_saved(self.cfg)
-        old, self.agent = self.agent, None  # rebuilt with the new provider
-        if not self.running:  # a running task keeps its client until it finishes
-            if old is not None:
-                getattr(old.client, "close", lambda: None)()
-            self.prewarm()
+        with self._state_lock:
+            # A running task keeps its agent (so Stop still reaches it and its
+            # client stays open); the rebuild happens when the task ends.
+            deferred = self.running
+            if deferred:
+                self._rebuild_after_task = True
+        if not deferred:
+            self._rebuild_agent()
         return {"ready": is_ready(self.cfg)}
+
+    def _build_agent(self) -> Any:
+        if self.agent is None:
+            self.agent = self.make_agent(self)
+            if self._pending_history is not None:
+                self.agent.messages = self._pending_history
+                self._pending_history = None
+        return self.agent
+
+    def _rebuild_agent(self) -> None:
+        """Drop the current agent and build its replacement, keeping the conversation."""
+        old, self.agent = self.agent, None
+        if old is not None:
+            if getattr(old, "messages", None) is not None:
+                self._pending_history = old.messages
+            try:
+                getattr(old.client, "close", lambda: None)()
+            except Exception:
+                log.warning("closing the old client failed", exc_info=True)
+        self.prewarm()
 
     def prewarm(self) -> None:
         """Build the agent now and let a slow client (a CLI server) start before the first task."""
-        if self.agent is None and is_ready(self.cfg):
-            self.agent = self.make_agent(self)
+        if self.running:
+            return
+        if is_ready(self.cfg):
+            self._build_agent()
         warm = getattr(getattr(self.agent, "client", None), "warm", None)
         if warm is not None:
             threading.Thread(target=_quietly, args=(warm,), daemon=True).start()
@@ -223,28 +252,41 @@ class Engine:
             self.emit({"type": "status", "text": "Choose a model in Settings first"})
             self.emit({"type": "finished", "answer": ""})
             return
-        if self.agent is None:
-            self.agent = self.make_agent(self)
-        self.running = True
+        agent = self._build_agent()
+        with self._state_lock:
+            if self.running:
+                return
+            self.running = True
+            self._running_agent = agent
         self.emit({"type": "working", "on": True})
         context = {k: v for k, v in self.context.items() if k in ("window", "selection")}
         self.context.pop("selection", None)  # only send the selection once
-        threading.Thread(target=self._work, args=(text, context), daemon=True).start()
+        threading.Thread(target=self._work, args=(text, context, agent), daemon=True).start()
 
-    def _work(self, text: str, context: dict) -> None:
+    def _work(self, text: str, context: dict, agent: Any = None) -> None:
         try:
-            answer = self.agent.run(text, context)
+            answer = (agent or self.agent).run(text, context)
         except Exception as e:
             log.exception("task failed")
             answer = f"Something went wrong: {e}"
-        self.running = False
+        with self._state_lock:
+            self.running = False
+            self._running_agent = None
+            rebuild, self._rebuild_after_task = self._rebuild_after_task, False
+        if rebuild:  # settings changed mid-task; swap providers before the next task
+            try:
+                self._rebuild_agent()
+            except Exception:
+                log.exception("rebuilding the agent after the task failed")
         self.emit({"type": "working", "on": False})
         self.emit({"type": "finished", "answer": answer})
 
     def stop(self, msg: dict) -> None:
-        if not self.running or self.agent is None:
+        with self._state_lock:
+            agent = self._running_agent if self.running else None
+        if agent is None:
             return
-        self.agent.stop()
+        agent.stop()
         self._confirm_ok = False
         self._confirm.set()
         self.emit({"type": "status", "text": msg.get("why") or "Stopped"})
@@ -254,8 +296,10 @@ class Engine:
         self._confirm.set()
 
     def new_chat(self, _msg: dict) -> None:
-        if not self.running and self.agent is not None:
-            self.agent.reset()
+        if not self.running:
+            self._pending_history = None
+            if self.agent is not None:
+                self.agent.reset()
 
     # -- called by the agent thread --------------------------------------------
 
@@ -265,7 +309,8 @@ class Engine:
         self._confirm_ok = False
         self.emit({"type": "confirm", "text": description})
         self._confirm.wait(CONFIRM_TIMEOUT)
-        return self._confirm_ok and not (self.agent and self.agent.stop_event.is_set())
+        agent = self._running_agent or self.agent
+        return self._confirm_ok and not (agent and agent.stop_event.is_set())
 
 
 COMMANDS: dict[str, Callable[[Engine, dict], Any]] = {
@@ -405,11 +450,11 @@ def serve() -> int:
     # Focus goes back to the user's app before the agent acts; Esc and mouse watch it.
     original_work = engine._work
 
-    def work(text: str, context: dict) -> None:
+    def work(text: str, context: dict, *args) -> None:
         ctx.focus_handle(engine.context.get("handle"))
         monitor.arm()
         try:
-            original_work(text, context)
+            original_work(text, context, *args)
         finally:
             monitor.disarm()
 
