@@ -24,7 +24,8 @@ class Shell:
         def make_agent(engine):
             box = ToolBox(self.executor, capture=make_shot, overlay=JsonOverlay(engine.emit), sleep=lambda s: None)
             return Agent(self.client, "m", box, settle_seconds=0, confirm=engine.ask,
-                         confirm_all=engine.cfg.confirm_all_actions, on_event=engine.on_agent_event)
+                         confirm_all=engine.cfg.confirm_all_actions, on_event=engine.on_agent_event,
+                         instructions=engine.cfg.instructions)
 
         self.engine = Engine(cfg, self.events.put, make_agent, save=self.saved.append)
 
@@ -263,6 +264,53 @@ def test_talking_or_typing_during_a_task_steers_it_instead_of_starting_another()
     assert shell.next("finished")["answer"] == "Made it red."
     assert len(shell.client.requests) == 2
     assert "actually make it red" in json.dumps(shell.client.requests[1]["messages"])
+
+
+def test_saving_settings_mid_task_keeps_stop_working_and_rebuilds_after(no_keychain):
+    shell = Shell([
+        reply(calls=[tool_call("1", "type_text", json.dumps({"text": "hello"}))]),
+        reply("Still here."),
+    ], confirm_all=True)
+    closed = []
+    shell.client.close = lambda: closed.append(True)
+
+    shell.send(type="task.run", text="type hello")
+    shell.next("confirm")  # the task is now blocked waiting for Allow/Deny
+    running_agent = shell.engine.agent
+
+    shell.send(type="settings.save", id=1, provider="gemini", api_key="AIza")
+    assert shell.reply_to(1)["ok"] is True
+    assert shell.engine.agent is running_agent  # not dropped from under the task
+    assert closed == []  # its client stays open until the task ends
+
+    shell.send(type="task.stop", why="Stopped")
+    assert shell.next("finished")["answer"] == "Stopped."
+    assert shell.executor.calls == []  # the reviewed action never ran
+
+    assert closed == [True]  # rebuilt with the new provider once the task ended
+    assert shell.engine.agent is not None and shell.engine.agent is not running_agent
+    history = json.dumps(shell.engine.agent.messages)
+    assert "type hello" in history  # the conversation survives the rebuild
+
+    shell.send(type="task.run", text="are you there")
+    assert shell.next("finished")["answer"] == "Still here."
+    sent = json.dumps(shell.client.requests[-1]["messages"])
+    assert "type hello" in sent and "are you there" in sent
+
+
+def test_new_instructions_apply_after_a_save_and_history_survives():
+    shell = Shell([reply("First answer."), reply("Second answer.")])
+    shell.send(type="task.run", text="remember the blue diary")
+    assert shell.next("finished")["answer"] == "First answer."
+
+    shell.send(type="settings.save", id=1, provider="openai", instructions="Answer in Hindi.")
+    assert shell.reply_to(1)["ok"] is True
+
+    shell.send(type="task.run", text="where is it")
+    assert shell.next("finished")["answer"] == "Second answer."
+    sent = shell.client.requests[-1]["messages"]
+    assert "Answer in Hindi." in sent[0]["content"]  # the new system prompt, not the old one
+    assert "remember the blue diary" in json.dumps(sent)  # with the earlier turn kept
 
 
 def test_custom_instructions_are_saved_and_checked():
