@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, session, shell, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import { Engine, engineCommand } from './engine';
@@ -27,6 +28,7 @@ let overlay: BrowserWindow | null = null;
 let settings: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let barMode: BarMode = 'idle';
+let quitting = false; // only Quit, or "Quit OpenSky", ends the app; nothing else closes its windows
 const engine = new Engine(engineCommand());
 const hideFromCapture = !process.env.OPENSKY_SHOW_IN_CAPTURE; // set it to take screenshots of OpenSky itself
 
@@ -61,10 +63,52 @@ function create(options: Electron.BrowserWindowConstructorOptions, page: 'bar' |
   });
   harden(win);
   load(win, page);
+  win.webContents.on('render-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit' || win.isDestroyed()) return;
+    console.error(`[${page}] renderer ${details.reason}; reloading`);
+    load(win, page);
+  });
+  if (page !== 'settings') {
+    win.on('close', (event) => {
+      if (quitting) return;
+      event.preventDefault(); // Alt+F4 on the bar hides it; OpenSky keeps listening
+      if (page === 'bar') win.hide();
+    });
+  }
   return win;
 }
 
+// -- start with Windows --------------------------------------------------------
+
+/** An installed OpenSky starts through Squirrel's Update.exe, which runs the newest version. */
+function loginItem(openAtLogin?: boolean): Electron.Settings {
+  const updateExe = path.resolve(path.dirname(process.execPath), '..', 'Update.exe');
+  return { openAtLogin, path: updateExe, args: ['--processStart', `"${path.basename(process.execPath)}"`] };
+}
+
+function startsWithWindows(): boolean {
+  return app.isPackaged && app.getLoginItemSettings(loginItem()).openAtLogin;
+}
+
+function setStartWithWindows(on: boolean): void {
+  if (app.isPackaged) app.setLoginItemSettings(loginItem(on));
+}
+
+/** On by default: the first run of an installed OpenSky turns it on; after that the tray switch decides. */
+function startWithWindowsOnFirstRun(): void {
+  if (!app.isPackaged) return;
+  const marker = path.join(app.getPath('userData'), 'start-with-windows-set');
+  if (fs.existsSync(marker)) return;
+  setStartWithWindows(true);
+  fs.writeFileSync(marker, '');
+}
+
 // -- windows ------------------------------------------------------------------
+
+/** A window can be gone between two engine events (closed, or its renderer crashed); skip it then. */
+function deliver(win: BrowserWindow | null, event: EngineEvent | Record<string, unknown>): void {
+  if (win && !win.isDestroyed()) win.webContents.send(CHANNELS.event, event);
+}
 
 function createOverlay(): void {
   const { bounds } = screen.getPrimaryDisplay();
@@ -76,6 +120,10 @@ function createOverlay(): void {
   overlay.setAlwaysOnTop(true, 'screen-saver');
   overlay.setContentProtection(hideFromCapture); // the model never sees its own drawings
   overlay.once('ready-to-show', () => overlay?.showInactive());
+  overlay.on('closed', () => {
+    overlay = null;
+    if (!quitting) createOverlay(); // however it went, OpenSky keeps its overlay until Quit
+  });
 }
 
 function createBar(): void {
@@ -96,6 +144,10 @@ function createBar(): void {
   );
   bar.setAlwaysOnTop(true, 'screen-saver');
   bar.setContentProtection(hideFromCapture);
+  bar.on('closed', () => {
+    bar = null;
+    if (!quitting) createBar(); // however it went, OpenSky keeps its bar until Quit
+  });
   bar.on('blur', () => {
     if (barMode === 'idle' || barMode === 'done') bar?.hide();
   });
@@ -107,7 +159,7 @@ let hideTimer: NodeJS.Timeout | undefined;
 // OpenSky is driven by voice, so the bar never takes focus: keys go on reaching the user's app.
 function showBar(label = ''): void {
   if (!bar) return;
-  bar.webContents.send(CHANNELS.event, { type: 'summon', label });
+  deliver(bar, { type: 'summon', label });
   bar.showInactive();
   bar.moveTop();
 }
@@ -168,6 +220,13 @@ function createTray(): void {
     Menu.buildFromTemplate([
       { label: 'Open OpenSky', click: () => showBar() },
       { label: 'Settings', click: openSettings },
+      {
+        label: 'Start with Windows',
+        type: 'checkbox',
+        checked: startsWithWindows(),
+        enabled: app.isPackaged, // a development run has no installed copy to start
+        click: (item) => setStartWithWindows(item.checked),
+      },
       { type: 'separator' },
       { label: 'Quit OpenSky', click: () => app.quit() },
     ]),
@@ -193,18 +252,18 @@ function toDip(event: EngineEvent): EngineEvent {
 function route(event: EngineEvent): void {
   switch (event.type) {
     case 'overlay':
-      overlay?.webContents.send(CHANNELS.event, toDip(event));
+      deliver(overlay, toDip(event));
       return;
     case 'summon':
       showBar(String(event.label ?? ''));
       return;
     case 'working':
-      overlay?.webContents.send(CHANNELS.event, event);
-      bar?.webContents.send(CHANNELS.event, event);
+      deliver(overlay, event);
+      deliver(bar, event);
       return;
     case 'level':
     case 'recording':
-      bar?.webContents.send(CHANNELS.event, event);
+      deliver(bar, event);
       return;
     case 'ready':
       if (!event.ready) openSettings();
@@ -213,8 +272,8 @@ function route(event: EngineEvent): void {
       app.quit();
       return;
     default:
-      bar?.webContents.send(CHANNELS.event, event);
-      settings?.webContents.send(CHANNELS.event, event);
+      deliver(bar, event);
+      deliver(settings, event);
   }
 }
 
@@ -269,7 +328,10 @@ function listen(): void {
 
 app.on('second-instance', () => showBar());
 app.on('window-all-closed', () => undefined); // lives in the tray
-app.on('before-quit', () => engine.stop());
+app.on('before-quit', () => {
+  quitting = true;
+  engine.stop();
+});
 
 void app.whenReady().then(() => {
   const allowed = new Set(['clipboard-sanitized-write']); // the Copy button in settings
@@ -278,6 +340,7 @@ void app.whenReady().then(() => {
   listen();
   createOverlay();
   createBar();
+  startWithWindowsOnFirstRun();
   createTray();
   engine.on('event', route);
   engine.start();
