@@ -7,7 +7,7 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { existsSync } from 'node:fs';
 
 // The Python engine, built by packaging/build_engine.ps1, ships beside the app.
-const engine = '../dist/engine';
+const engine = '../dist/opensky-engine';
 
 const config: ForgeConfig = {
   packagerConfig: {

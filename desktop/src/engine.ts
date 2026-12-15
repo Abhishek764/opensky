@@ -24,7 +24,7 @@ const MAX_RESTART_DELAY_MS = 10_000;
 /** The packaged engine sits in resources; in development it runs from the repo's venv. */
 export function engineCommand(): Command {
   if (app.isPackaged) {
-    return { file: path.join(process.resourcesPath, 'engine', 'opensky-engine.exe'), args: ['engine'] };
+    return { file: path.join(process.resourcesPath, 'opensky-engine', 'opensky-engine.exe'), args: ['engine'] };
   }
   const repo = path.resolve(app.getAppPath(), '..');
   const python = process.env.OPENSKY_PYTHON || path.join(repo, '.venv', 'Scripts', 'python.exe');

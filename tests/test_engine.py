@@ -171,3 +171,11 @@ def test_switching_provider_closes_the_old_client_and_warms_the_new_one(no_keych
     while not warmed and time.monotonic() < deadline:  # warm-up runs on its own thread
         time.sleep(0.01)
     assert warmed
+
+
+def test_simple_commands_are_answered_without_the_model():
+    shell = Shell()
+    shell.engine.quick = lambda text: "Opened chrome." if text == "open chrome" else None
+    shell.send(type="task.run", text="open chrome")
+    assert shell.next("finished")["answer"] == "Opened chrome."
+    assert shell.client.requests == []

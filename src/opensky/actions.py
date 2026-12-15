@@ -142,6 +142,13 @@ class Executor:
                 raise ValueError(f"refusing to open URL scheme: {target.split(':', 1)[0]}")
             webbrowser.open(target)
         elif sys.platform == "win32":
+            if not os.path.exists(target):
+                from opensky import apps
+
+                found = apps.find(target)
+                if found is None:  # never guess: a wrong app is worse than asking
+                    raise ValueError(f"no app called {target!r} on this PC")
+                target = found
             os.startfile(target)  # type: ignore[attr-defined]
         elif sys.platform == "darwin":
             args = ["open", target] if os.path.exists(target) else ["open", "-a", target]

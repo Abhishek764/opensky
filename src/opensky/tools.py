@@ -83,7 +83,7 @@ SCHEMAS: list[dict] = [
         {"amount": {"type": "integer"}, "x": _X, "y": _Y},
         ["amount"],
     ),
-    _fn("open", "Open a web URL, a file path or an app by name.", {"target": {"type": "string"}}, ["target"]),
+    _fn("open", "Open an app by its name (\"chrome\", \"word\"), a file path, or a web URL. To open an app, give its name, never a URL: a URL opens in the default browser.", {"target": {"type": "string"}}, ["target"]),
     _fn("wait", "Wait for the screen to update, e.g. a page load.", {"seconds": {"type": "number"}}, ["seconds"]),
     _fn("screenshot", "Look at the screen again without acting.", {}),
     _fn(

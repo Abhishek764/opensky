@@ -118,6 +118,7 @@ class Engine:
     make_agent: Callable[["Engine"], Any]  # builds an Agent wired to this engine
     save: Callable[[Config], Any] = save_config
     on_saved: Callable[[Config], Any] = lambda cfg: None  # e.g. re-register the hotkey
+    quick: Callable[[str], str | None] = lambda text: None  # answers simple commands without the model
     agent: Any = None
     running: bool = False
     context: dict = field(default_factory=dict)
@@ -213,6 +214,10 @@ class Engine:
     def run_task(self, msg: dict) -> None:
         text = str(msg.get("text", "")).strip()
         if not text or self.running:
+            return
+        answer = self.quick(text)
+        if answer is not None:
+            self.emit({"type": "finished", "answer": answer})
             return
         if not is_ready(self.cfg):
             self.emit({"type": "status", "text": "Choose a model in Settings first"})
@@ -364,6 +369,22 @@ def serve() -> int:
         return agent
 
     engine = Engine(cfg, emit, make_agent)
+
+    def quick(text: str) -> str | None:
+        from opensky.apps import quick_open
+
+        hit = quick_open(text)
+        if hit is None:
+            return None
+        name, program = hit
+        emit({"type": "tool", "text": f"open({name})"})
+        try:
+            executor.open(program)
+        except Exception as e:
+            return f"Could not open {name}: {e}"
+        return f"Opened {name}."
+
+    engine.quick = quick
 
     def on_hotkey() -> None:
         if engine.running:
