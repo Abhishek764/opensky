@@ -27,6 +27,9 @@ All coordinates you give are pixels in the most recent screenshot.
 How to work:
 - Act quickly. When you are confident, call several tools in one turn (e.g. click a field, type, press enter).
 - After your actions settle you automatically get a new screenshot. Check it before going on.
+- Each screenshot may come with a numbered list of the controls on it. To press a button, link, tab, menu item,
+  checkbox or row from the newest list, use `press` with its number: it is faster and exact. Give `type_text`
+  the number of a listed field to type into it. Click pixels only for what the list does not have.
 - Click the centre of targets. Use keyboard shortcuts when they are faster and reliable.
 - If the user asks where something is or how to do something, use `point` and `annotate` to show them instead of doing it.
 - Use `say` for a short on-screen update when it helps the user follow along.
@@ -36,6 +39,7 @@ How to work:
 - The user may talk to you while you work. Their newest words override the plan; follow them at once.
 - When the task is done, or you need the user, stop calling tools and reply in one or two short sentences."""
 
+CONTROLS = "Controls on screen (number, kind, name, centre):"
 TOOK_OVER = "Not run: the user took over the mouse and keyboard."
 
 Confirm = Callable[[str], bool]
@@ -159,13 +163,16 @@ class Agent:
     # -- messages -----------------------------------------------------------
 
     def _image_message(self, caption: str, shot) -> dict:
-        return {
-            "role": "user",
-            "content": [
-                {"type": "text", "text": f"{caption} ({shot.width}x{shot.height})"},
-                {"type": "image_url", "image_url": {"url": shot.data_url()}},
-            ],
-        }
+        return {"role": "user", "content": [{"type": "text", "text": f"{caption} ({shot.width}x{shot.height})"},
+                                            *self._screen(shot)]}
+
+    def _screen(self, shot) -> list[dict]:
+        """A screenshot as message parts: the image, and the list of controls on it when there is one."""
+        parts = [{"type": "image_url", "image_url": {"url": shot.data_url()}}]
+        listed = self.toolbox.observe(shot)
+        if listed:
+            parts.append({"type": "text", "text": f"{CONTROLS}\n{listed}"})
+        return parts
 
     def _prune_images(self) -> None:
         """Keep only the newest screenshots; older ones cost tokens and add nothing."""
@@ -178,10 +185,9 @@ class Agent:
             if not images:
                 continue
             seen += 1
-            if seen > self.keep_screenshots:
-                msg["content"] = [p for p in content if p.get("type") != "image_url"] + [
-                    {"type": "text", "text": "[older screenshot removed]"}
-                ]
+            if seen > self.keep_screenshots:  # its list of controls goes too: the numbers are out of date
+                kept = [p for p in content if p.get("type") != "image_url" and not p.get("text", "").startswith(CONTROLS)]
+                msg["content"] = kept + [{"type": "text", "text": "[older screenshot removed]"}]
 
     # -- loop ---------------------------------------------------------------
 
@@ -199,8 +205,8 @@ class Agent:
         content: list[dict] = [{"type": "text", "text": "".join(parts)}]
         if look:
             shot = self.toolbox.look()
-            content.append({"type": "image_url", "image_url": {"url": shot.data_url()}})
             content[0]["text"] += f"\n[Screenshot attached, {shot.width}x{shot.height}]"
+            content.extend(self._screen(shot))
         self.messages.append({"role": "user", "content": content})
 
         try:
@@ -289,8 +295,7 @@ class Agent:
             lines.append("[While you were working, the user said: " + " / ".join(notes) + "]")
         content: list[dict] = [{"type": "text", "text": "\n".join(lines)}]
         if paused:
-            shot = self.toolbox.look()
-            content.append({"type": "image_url", "image_url": {"url": shot.data_url()}})
+            content.extend(self._screen(self.toolbox.look()))
         self.messages.append({"role": "user", "content": content})
 
     def _answer_dangling_calls(self) -> None:

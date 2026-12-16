@@ -2,6 +2,7 @@ from PIL import Image
 
 from conftest import FakeTime, make_shot
 
+from opensky.elements import Element, Stale
 from opensky.screen import Screenshot
 from opensky.tools import APP_START, NO_CHANGE, QUIET, SCHEMAS, ToolBox
 
@@ -115,3 +116,55 @@ def test_open_waits_for_the_app_to_appear(executor):
     assert b.call("open", {"target": "notepad"}).slow
     shot = b.settle(4.0, APP_START)
     assert shot.image.getpixel((0, 0)) == (0, 0, 0)
+
+
+class FakeReader:
+    """Lists `listed`; `pressed` records presses; `how` is what a press uses (None: no pattern)."""
+
+    def __init__(self, listed, how="invoke", stale=False):
+        self.listed, self.how, self.stale, self.pressed = listed, how, stale, []
+
+    def read(self, screen):
+        return list(self.listed)
+
+    def check(self, el):
+        if self.stale:
+            raise Stale()
+
+    def press(self, el):
+        self.pressed.append(el.name)
+        return self.how
+
+
+SEND = Element("button", "Send", True, (800, 600, 840, 640))
+
+
+def test_press_uses_the_control_itself(executor):
+    reader = FakeReader([SEND])
+    b = ToolBox(executor, capture=make_shot, sleep=lambda s: None, reader=reader)
+    assert b.observe(b.look()) == '#1 button "Send" @410,310'
+    result = b.call("press", {"element": 1})
+    assert reader.pressed == ["Send"] and executor.calls == []  # no mouse needed
+    assert result.acted and "Send" in result.text
+
+
+def test_press_clicks_a_control_without_a_pattern(executor):
+    b = ToolBox(executor, capture=make_shot, sleep=lambda s: None, reader=FakeReader([SEND], how=None))
+    b.observe(b.look())
+    b.call("press", {"element": 1})
+    assert executor.calls == [("click", 820, 620, "left", 1)]
+
+
+def test_press_refuses_a_control_that_changed_or_was_never_listed(executor):
+    b = ToolBox(executor, capture=make_shot, sleep=lambda s: None, reader=FakeReader([SEND], stale=True))
+    b.observe(b.look())
+    changed = b.call("press", {"element": 1})
+    assert not changed.ok and changed.acted  # looks again, for the new list
+    assert not b.call("press", {"element": 7}).ok
+    assert executor.calls == []
+
+
+def test_without_a_reader_there_is_no_press_tool(executor):
+    b = ToolBox(executor, capture=make_shot, sleep=lambda s: None)
+    assert "press" not in {s["function"]["name"] for s in b.schemas()}
+    assert b.observe(b.look()) == ""

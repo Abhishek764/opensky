@@ -20,6 +20,7 @@ from opensky import voice
 from opensky.actions import Executor
 from opensky.agent import Agent
 from opensky.config import Config
+from opensky.elements import make_reader
 from opensky.llm import make_client, make_stt_client
 from opensky.monitor import InputMonitor
 from opensky.screen import capture
@@ -88,6 +89,7 @@ class OpenSkyApp:
             self.executor,
             capture=lambda: capture(self.cfg.screenshot_max_width, self.cfg.grid),
             overlay=SignalOverlay(self.bridge),
+            reader=make_reader(),
         )
         self.agent: Agent | None = None
         self.settings_open = False

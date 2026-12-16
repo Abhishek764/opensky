@@ -24,6 +24,7 @@ def _cmd_ui(args) -> int:
 def _cmd_run(args) -> int:
     from opensky.actions import Executor
     from opensky.agent import Agent
+    from opensky.elements import make_reader
     from opensky.llm import make_client
     from opensky.screen import capture, enable_dpi_awareness
     from opensky.tools import ToolBox
@@ -47,7 +48,8 @@ def _cmd_run(args) -> int:
     agent = Agent(
         make_client(cfg),
         model,
-        ToolBox(Executor(cfg.mouse_speed), capture=lambda: capture(cfg.screenshot_max_width, cfg.grid)),
+        ToolBox(Executor(cfg.mouse_speed), capture=lambda: capture(cfg.screenshot_max_width, cfg.grid),
+                reader=make_reader()),
         max_steps=cfg.max_steps,
         keep_screenshots=cfg.keep_screenshots,
         settle_seconds=cfg.settle_seconds,

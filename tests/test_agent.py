@@ -309,3 +309,20 @@ def test_stopping_mid_stream_leaves_every_call_answered(executor):
     asked = {c["id"] for m in agent.messages for c in m.get("tool_calls") or []}
     answered = {m["tool_call_id"] for m in agent.messages if m.get("role") == "tool"}
     assert asked and asked == answered
+
+
+def test_the_list_of_controls_goes_with_each_screenshot_and_leaves_with_it(executor):
+    from opensky.elements import Element
+
+    class Reader:
+        def read(self, screen):
+            return [Element("button", "Send", True, (10, 10, 30, 30))]
+
+    client = FakeClient([reply(calls=[tool_call(str(i), "scroll", '{"amount": -5}')]) for i in range(3)] + [reply("Done")])
+    agent, _ = make_agent(client, executor)
+    agent.toolbox.reader = Reader()
+    agent.run("read it all")
+    last = client.requests[-1]["messages"]
+    lists = [p["text"] for m in last if isinstance(m.get("content"), list) for p in m["content"]
+             if p.get("text", "").startswith("Controls on screen")]
+    assert len(lists) == 2 and '#1 button "Send" @10,10' in lists[-1]  # only with the screenshots still kept

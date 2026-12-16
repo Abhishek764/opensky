@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import threading
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -107,19 +108,46 @@ def describe(el: Element) -> str:
     return f'{el.role} "{el.name}"' if el.name else el.role
 
 
+# UIA_*PatternId values used to act.
+INVOKE, EXPAND_COLLAPSE, SELECTION_ITEM, TOGGLE = 10000, 10005, 10010, 10015
+PRESS_TIMEOUT = 2.0  # a button that opens a modal dialog can hold Invoke until the dialog closes
+
+
+class Stale(Exception):
+    """The control changed or went away since the list was read."""
+
+
 class Reader:
-    """Reads the foreground window's controls, and acts on them, through UI Automation (Windows only)."""
+    """Reads the foreground window's controls, and presses them, through UI Automation (Windows only).
+
+    COM objects belong to the thread that made them, and every task runs on a thread of its own,
+    so each thread gets its own automation object, in the multithreaded apartment.
+    """
 
     def __init__(self) -> None:
-        from comtypes.client import CreateObject, GetModule
+        from comtypes.client import GetModule
 
-        self.uia_mod = GetModule("UIAutomationCore.dll")
-        self.uia = CreateObject(self.uia_mod.CUIAutomation, interface=self.uia_mod.IUIAutomation)
-        self.cache = self.uia.CreateCacheRequest()
-        for prop in CACHED:
-            self.cache.AddProperty(prop)
-        self.cache.TreeScope = self.uia_mod.TreeScope_Subtree
-        self.cache.TreeFilter = self.uia.ControlViewCondition
+        self.mod = GetModule("UIAutomationCore.dll")
+        self._local = threading.local()
+        self._state()  # fail here, not in the first task, when UI Automation is missing
+
+    def _state(self):
+        local = self._local
+        if not hasattr(local, "uia"):
+            import comtypes
+            from comtypes.client import CreateObject
+
+            try:
+                comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+            except OSError:  # this thread already joined COM some other way; that works too
+                pass
+            local.uia = CreateObject(self.mod.CUIAutomation, interface=self.mod.IUIAutomation)
+            local.cache = local.uia.CreateCacheRequest()
+            for prop in CACHED:
+                local.cache.AddProperty(prop)
+            local.cache.TreeScope = self.mod.TreeScope_Subtree
+            local.cache.TreeFilter = local.uia.ControlViewCondition
+        return local.uia, local.cache
 
     def read(self, screen: tuple[int, int, int, int]) -> list[Element]:
         import ctypes
@@ -131,7 +159,8 @@ class Reader:
         ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         if pid.value in (os.getpid(), os.getppid()):  # OpenSky's own window
             return []
-        root = self.uia.ElementFromHandleBuildCache(hwnd, self.cache)
+        uia, cache = self._state()
+        root = uia.ElementFromHandleBuildCache(hwnd, cache)
         budget = [MAX_NODES]
         return flatten(self._node(root, 0, budget), pid.value, screen)
 
@@ -148,6 +177,59 @@ class Reader:
                 break
             node.children.append(self._node(kids.GetElement(i), depth + 1, budget))
         return node
+
+    def check(self, el: Element) -> None:
+        """Raise Stale unless the control is still there, with the same name, where the list said."""
+        try:
+            r = el.live.CurrentBoundingRectangle
+            name = _text(el.live.CurrentName)
+        except Exception:
+            raise Stale() from None
+        if (r.left, r.top, r.right, r.bottom) != el.rect or (el.name and name and name != el.name):
+            raise Stale()
+
+    def press(self, el: Element) -> str | None:
+        """Press the control the way it is meant to be used; None when it has no such way (click it then)."""
+        mod = self.mod
+        for pattern, interface, how in ((INVOKE, mod.IUIAutomationInvokePattern, "Invoke"),
+                                        (TOGGLE, mod.IUIAutomationTogglePattern, "Toggle"),
+                                        (SELECTION_ITEM, mod.IUIAutomationSelectionItemPattern, "Select"),
+                                        (EXPAND_COLLAPSE, mod.IUIAutomationExpandCollapsePattern, None)):
+            found = el.live.GetCurrentPattern(pattern)
+            if not found:
+                continue
+            control = found.QueryInterface(interface)
+            if how is None:  # open it when closed, close it when open
+                how = "Expand" if control.CurrentExpandCollapseState == 0 else "Collapse"
+            _within(getattr(control, how), PRESS_TIMEOUT)
+            return how.lower()
+        if el.role in FIELDS:
+            el.live.SetFocus()
+            return "focus"
+        return None
+
+
+def _within(fn, seconds: float) -> None:
+    """Run fn, but stop waiting after `seconds`: it has taken effect by then, it is only slow to return."""
+    errors: list[BaseException] = []
+
+    def run() -> None:
+        import comtypes
+
+        try:
+            comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+        except OSError:
+            pass
+        try:
+            fn()
+        except BaseException as e:  # reported to the caller below
+            errors.append(e)
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(seconds)
+    if errors:
+        raise errors[0]
 
 
 def make_reader() -> Reader | None:

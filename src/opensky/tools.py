@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass
 from typing import Callable, Protocol
 
+from opensky import elements as uia
 from opensky.screen import Screenshot, changed_share
+
+log = logging.getLogger("opensky.tools")
 
 # A change this big (a menu, a dialog, a new page) is the screen reacting; a caret, a spinner or a few typed
 # letters are smaller.
@@ -93,6 +97,14 @@ SCHEMAS: list[dict] = [
         {"amount": {"type": "integer"}, "x": _X, "y": _Y},
         ["amount"],
     ),
+    _fn(
+        "press",
+        "Press a control from the newest list by its number: a button, link, tab, menu item, checkbox or row. "
+        "A field gets the keyboard focus.",
+        {"element": {"type": "integer", "description": "the control's number in the list"}, "sensitive": _SENSITIVE,
+         "reason": _REASON},
+        ["element"],
+    ),
     _fn("open", "Open an app by its name (\"chrome\", \"word\"), a file path, or a web URL. To open an app, give its name, never a URL: a URL opens in the default browser.", {"target": {"type": "string"}}, ["target"]),
     _fn("wait", "Wait for the screen to update, e.g. a page load.", {"seconds": {"type": "number"}}, ["seconds"]),
     _fn("screenshot", "Look at the screen again without acting.", {}),
@@ -141,16 +153,42 @@ class ToolBox:
         overlay: Overlay | None = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
+        reader=None,  # elements.Reader: the controls on screen; None to work from pixels alone
     ):
         self.executor = executor
         self._capture = capture
         self.overlay = overlay or NullOverlay()
         self.sleep = sleep
         self.clock = clock
+        self.reader = reader
+        self.elements: list[uia.Element] = []  # the newest list the model was given
         self.last: Screenshot | None = None
 
     def schemas(self) -> list[dict]:
+        if self.reader is None:
+            return [s for s in SCHEMAS if s["function"]["name"] != "press"]
         return SCHEMAS
+
+    def observe(self, shot: Screenshot) -> str:
+        """Read the controls on `shot` and return them as the list the model reads; "" when there are none."""
+        self.elements = []
+        if self.reader is None:
+            return ""
+        screen = (shot.left, shot.top, shot.left + round(shot.width * shot.scale),
+                  shot.top + round(shot.height * shot.scale))
+        try:
+            self.elements = self.reader.read(screen)
+        except Exception:  # an app that won't answer: the screenshot alone still works
+            log.warning("could not read the controls on screen", exc_info=True)
+        return uia.lines(self.elements, shot)
+
+    def element(self, args: dict) -> uia.Element | None:
+        """The listed control `args` names, if any."""
+        try:
+            n = int(args["element"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        return self.elements[n - 1] if 1 <= n <= len(self.elements) else None
 
     def look(self) -> Screenshot:
         self.last = self._capture()
@@ -207,6 +245,23 @@ class ToolBox:
             else:
                 ex.click(x, y, button="right")
             return ToolResult(f"{name} at ({args['x']}, {args['y']}).", acted=True)
+
+        if name == "press":
+            el = self.element(args)
+            if el is None or self.reader is None:
+                return ToolResult(f"There is no control #{args.get('element')} in the newest list.", ok=False)
+            try:
+                self.reader.check(el)
+            except uia.Stale:
+                return ToolResult(f"Not pressed: #{args['element']} changed since the list was made. "
+                                  "Use the new list.", acted=True, ok=False)
+            x, y = el.center
+            ov.pulse(x, y)
+            how = self.reader.press(el)
+            if how is None:  # no pattern for it: click its centre
+                ex.click(x, y)
+                how = "click"
+            return ToolResult(f"Pressed #{args['element']} {uia.describe(el)} ({how}).", acted=True)
 
         if name == "drag":
             x1, y1 = self._pt(args)

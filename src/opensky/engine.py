@@ -528,6 +528,7 @@ def serve() -> int:
     from opensky import context as ctx
     from opensky.actions import Executor
     from opensky.agent import Agent
+    from opensky.elements import make_reader
     from opensky.llm import make_client
     from opensky.logs import setup_logging
     from opensky.monitor import InputMonitor
@@ -540,7 +541,8 @@ def serve() -> int:
     emit = _stdout_emitter()
     cfg = load_config()
     executor = Executor(cfg.mouse_speed)
-    toolbox = ToolBox(executor, capture=lambda: capture(cfg.screenshot_max_width, cfg.grid), overlay=JsonOverlay(emit))
+    toolbox = ToolBox(executor, capture=lambda: capture(cfg.screenshot_max_width, cfg.grid), overlay=JsonOverlay(emit),
+                      reader=make_reader())
 
     def make_agent(engine: Engine) -> Agent:
         _, model, _ = engine.cfg.resolve()

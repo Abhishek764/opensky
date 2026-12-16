@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from opensky.actions import normalize_keys
 
-ACTION_TOOLS = {"click", "double_click", "right_click", "drag", "type_text", "press_keys", "scroll", "open"}
+ACTION_TOOLS = {"press", "click", "double_click", "right_click", "drag", "type_text", "press_keys", "scroll", "open"}
 
 _RISKY_COMBOS = [
     {"shift", "delete"},
