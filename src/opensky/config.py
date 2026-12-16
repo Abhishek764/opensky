@@ -52,7 +52,7 @@ class Config:
     screenshot_max_width: int = 1280
     grid: bool = True
     coordinates: str = "auto"  # how the model gives positions: "pixels", "relative" (0 to 1000), or by its name
-    settle_seconds: float = 0.35
+    settle_seconds: float = 1.5  # most time to wait for the screen to settle after acting
     keep_screenshots: int = 2
 
     mouse_speed: float = 0.15  # seconds per cursor move; 0 = instant
@@ -63,6 +63,7 @@ class Config:
     instructions: str = ""  # the user's own rules, added to every task
 
     stt_model: str = "whisper-1"
+    speech_model: str = "parakeet"  # on this PC: "parakeet", or "whisper" for Whisper base.en only
     stt_base_url: str | None = None
     stt_api_key: str | None = None
 

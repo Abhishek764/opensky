@@ -1,9 +1,15 @@
 import json
+from types import SimpleNamespace
 
-from conftest import FakeClient, make_shot, reply, tool_call
+from conftest import FakeClient, FakeTime, make_shot, reply, tool_call
 
 from opensky.agent import Agent
 from opensky.tools import ToolBox
+
+
+def _images(request) -> int:
+    return sum(p.get("type") == "image_url" for m in request["messages"] if isinstance(m.get("content"), list)
+               for p in m["content"])
 
 
 def make_agent(client, executor, overlay=None, **kw):
@@ -13,7 +19,8 @@ def make_agent(client, executor, overlay=None, **kw):
         shots.append(make_shot())
         return shots[-1]
 
-    box = ToolBox(executor, capture=capture, overlay=overlay, sleep=lambda s: None)
+    time = FakeTime()
+    box = ToolBox(executor, capture=capture, overlay=overlay, sleep=time.sleep, clock=time.clock)
     return Agent(client, "test-model", box, **kw), shots
 
 
@@ -36,7 +43,7 @@ def test_clicks_in_real_pixels_and_looks_again(executor):
     agent, shots = make_agent(client, executor)
     assert agent.run("click the thing") == "Clicked it."
     assert executor.calls == [("click", 20, 40, "left", 1)]  # scale 2.0
-    assert len(shots) == 2  # automatic screenshot after acting
+    assert _images(client.requests[1]) == 2  # the first look, and an automatic one after acting
     second = client.requests[1]["messages"]
     assert second[-2] == {"role": "tool", "tool_call_id": "c1", "content": "click at (10, 20)."}
     assert second[-1]["role"] == "user"
@@ -52,7 +59,7 @@ def test_several_actions_in_one_turn(executor):
     agent, shots = make_agent(client, executor)
     agent.run("search hello")
     assert [c[0] for c in executor.calls] == ["click", "type", "press"]
-    assert len(shots) == 2  # one look after the whole batch, not one per action
+    assert _images(client.requests[1]) == 2  # one look after the whole batch, not one per action
 
 
 def test_sensitive_action_declined(executor):
@@ -69,6 +76,16 @@ def test_sensitive_action_declined(executor):
     assert "send" in asked[0]
     tool_msg = [m for m in client.requests[1]["messages"] if m.get("role") == "tool"][0]
     assert "declined" in tool_msg["content"]
+
+
+def test_review_shows_where_the_click_would_land(executor, overlay):
+    client = FakeClient([reply(calls=[tool_call("s", "click", '{"x": 5, "y": 6, "sensitive": true, "reason": "send"}')]),
+                         reply("ok")])
+    seen = []
+    agent, _ = make_agent(client, executor, overlay, confirm=lambda d: seen.extend(overlay.calls) or True)
+    agent.run("send it")
+    assert seen == [("point", 10, 12, "send")]  # on screen before the user decides
+    assert executor.calls == [("click", 10, 12, "left", 1)]
 
 
 def test_sensitive_action_without_confirm_is_refused(executor):
@@ -225,7 +242,8 @@ def test_stop_ends_a_pause(executor):
 
 def test_custom_instructions_join_the_system_prompt(executor):
     client = FakeClient([reply("Namaste.")])
-    box = ToolBox(executor, capture=make_shot, sleep=lambda s: None)
+    time = FakeTime()
+    box = ToolBox(executor, capture=make_shot, sleep=time.sleep, clock=time.clock)
     agent = Agent(client, "test-model", box, instructions="Answer in Hindi.")
     agent.run("hi")
     assert "Answer in Hindi." in client.requests[0]["messages"][0]["content"]
@@ -239,3 +257,106 @@ def test_the_model_is_told_the_scale_it_should_use(executor):
         agent.reset()
         agent.run("hello")
         assert scale in client.requests[0]["messages"][0]["content"]
+
+
+def _chunk(content=None, index=None, id=None, name=None, arguments=None):
+    calls = None
+    if name is not None or arguments is not None:
+        calls = [SimpleNamespace(index=index, id=id, function=SimpleNamespace(name=name, arguments=arguments))]
+    return SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=content, tool_calls=calls))])
+
+
+class StreamingClient:
+    """Streams scripted replies chunk by chunk, noting what the executor had done before each chunk."""
+
+    def __init__(self, executor, *replies):
+        self.executor = executor
+        self.replies = list(replies)
+        self.done_before = []
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def _create(self, stream=False, **_):
+        assert stream
+        chunks = self.replies.pop(0)
+
+        def play():
+            for chunk in chunks:
+                self.done_before.append(len(self.executor.calls))
+                yield chunk
+        return play()
+
+
+def test_each_streamed_call_runs_before_the_reply_has_finished(executor):
+    first = [_chunk(index=0, id="a", name="click", arguments='{"x": 1,'), _chunk(index=0, arguments=' "y": 2}'),
+             _chunk(index=1, id="b", name="type_text", arguments='{"text": "hi"}'), _chunk(content="")]
+    client = StreamingClient(executor, first, [_chunk(content="Typed it.")])
+    agent, _ = make_agent(client, executor)
+    assert agent.run("type hi") == "Typed it."
+    assert executor.calls == [("click", 2, 4, "left", 1), ("type", "hi")]
+    assert client.done_before[3] == 1  # the click was done while the model was still writing
+    calls = [m for m in agent.messages if m.get("tool_calls")][0]["tool_calls"]
+    assert [(c["id"], c["function"]["arguments"]) for c in calls] == [("a", '{"x": 1, "y": 2}'), ("b", '{"text": "hi"}')]
+
+
+def test_streamed_calls_without_an_index_are_kept_apart(executor):
+    first = [_chunk(id="a", name="press_keys", arguments='{"keys": ["ctrl", "t"]}'),
+             _chunk(id="b", name="type_text", arguments='{"text": "news"}')]
+    agent, _ = make_agent(StreamingClient(executor, first, [_chunk(content="Done.")]), executor)
+    agent.run("new tab, type news")
+    assert executor.calls == [("press", ("ctrl", "t")), ("type", "news")]
+
+
+def test_stopping_mid_stream_leaves_every_call_answered(executor):
+    first = [_chunk(index=0, id="a", name="click", arguments='{"x": 1, "y": 1}'),
+             _chunk(index=1, id="b", name="click", arguments='{"x": 2, "y": 2}'), _chunk(index=2, id="c", name="click",
+                                                                                     arguments='{"x": 3, "y": 3}')]
+    client = StreamingClient(executor, first)
+    agent, _ = make_agent(client, executor)
+    real_click = executor.click
+    executor.click = lambda *a, **k: (real_click(*a, **k), agent.stop())
+    assert agent.run("click three times") == "Stopped."
+    assert len(executor.calls) == 1
+    asked = {c["id"] for m in agent.messages for c in m.get("tool_calls") or []}
+    answered = {m["tool_call_id"] for m in agent.messages if m.get("role") == "tool"}
+    assert asked and asked == answered
+
+
+def test_the_list_of_controls_goes_with_each_screenshot_and_leaves_with_it(executor):
+    from opensky.elements import Element
+
+    class Reader:
+        def read(self, screen):
+            return [Element("button", "Send", True, (10, 10, 30, 30))]
+
+    client = FakeClient([reply(calls=[tool_call(str(i), "scroll", '{"amount": -5}')]) for i in range(3)] + [reply("Done")])
+    agent, _ = make_agent(client, executor)
+    agent.toolbox.reader = Reader()
+    agent.run("read it all")
+    last = client.requests[-1]["messages"]
+    lists = [p["text"] for m in last if isinstance(m.get("content"), list) for p in m["content"]
+             if p.get("text", "").startswith("Controls on screen")]
+    assert len(lists) == 2 and '#1 button "Send" @10,10' in lists[-1]  # only with the screenshots still kept
+
+
+def test_pressing_a_send_button_waits_for_review_even_unflagged(executor):
+    from opensky.elements import Element
+
+    class Reader:
+        def read(self, screen):
+            return [Element("button", "Send", True, (10, 10, 30, 30)), Element("tab", "Inbox", True, (40, 10, 60, 30))]
+
+        def check(self, el):
+            pass
+
+        def press(self, el):
+            executor.calls.append(("press", el.name))
+            return "invoke"
+
+    client = FakeClient([reply(calls=[tool_call("a", "press", '{"element": 2}'), tool_call("b", "press", '{"element": 1}')]),
+                         reply("ok")])
+    asked = []
+    agent, _ = make_agent(client, executor, confirm=lambda d: asked.append(d) or False)
+    agent.toolbox.reader = Reader()
+    agent.run("open the inbox and send it")
+    assert asked == ['press(element=1) on button "Send"']  # the tab needed no review
+    assert executor.calls == [("press", "Inbox")]

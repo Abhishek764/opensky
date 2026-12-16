@@ -1,5 +1,5 @@
 /* Hallmark · shape: Conversational FAQ · genre: atmospheric · theme: Refract (by request: "open sky, not dark; clouds and wind with computer use") · job: try · draw: 94c766
- * hero: Stage, the product on a full-bleed framed sky · nav: floating pills · footer: mast · imagery: the product (6 captures, scripts/capture_ui.py) and photographs, live-searched stand-ins 3, natural · signature: OpenSky pointing at its own API key field on a windy blue-sky desktop · refract: wind/pool
+ * hero: Stage, the product on a full-bleed framed sky · nav: floating pills · footer: mast · imagery: the product (6 captures) and photographs, live-searched stand-ins 3, natural · signature: OpenSky pointing at its own API key field on a windy blue-sky desktop · refract: wind/pool
  * axes: light/grotesk-sans/cool · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: E, Refract's light is water; here it is wind, drawn as streaks over the sky photo inside the product frame only, never under text */
 /* Hallmark · dismissed F7 · the remaining pills are controls: skip link, Play again, mode tabs · the OpenSky page keeps pills for things you press */
@@ -81,7 +81,7 @@ h1, h2 { font-weight: var(--display-weight); line-height: 1.02; }
 .replay__sky { position: absolute; inset: 0; z-index: 0; }
 .wind { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; }
 .replay__bar { position: absolute; z-index: 4; left: 50%; top: 6%; width: 88%; max-width: 680px; translate: -50% 0; border-radius: var(--radius-product); box-shadow: var(--shadow-card); }
-.replay__dialog { position: absolute; z-index: 3; left: 50%; top: 23%; width: 80%; max-width: 600px; translate: -50% 0; aspect-ratio: 520 / 290; border-radius: 8px; overflow: visible; box-shadow: var(--shadow-cast); }
+.replay__dialog { position: absolute; z-index: 3; left: 50%; top: 23%; width: 64%; max-width: 520px; translate: -50% 0; border-radius: 8px; overflow: visible; box-shadow: var(--shadow-cast); }
 .replay__dialog > img { width: 100%; height: 100%; border-radius: 8px; }
 .replay__ring { position: absolute; border: 3px solid var(--color-product); border-radius: var(--radius-inner); }
 .replay__pointer { position: absolute; z-index: 1; width: 0; height: 0; }

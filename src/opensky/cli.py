@@ -1,7 +1,7 @@
 """Command line entry point.
 
-    opensky              launch the desktop app (command bar + overlay)
     opensky run "task"   run one task from the terminal
+    opensky engine       serve the desktop app (desktop/) over stdin and stdout
     opensky init         write a default config file
     opensky doctor       check that everything OpenSky needs works
 """
@@ -15,15 +15,10 @@ from opensky import __version__
 from opensky.config import PRESETS, config_file, load_config, save_config
 
 
-def _cmd_ui(args) -> int:
-    from opensky.ui.app import run_app
-
-    return run_app(load_config())
-
-
 def _cmd_run(args) -> int:
     from opensky.actions import Executor
     from opensky.agent import Agent
+    from opensky.elements import make_reader
     from opensky.llm import make_client
     from opensky.screen import capture, enable_dpi_awareness
     from opensky.tools import ToolBox
@@ -45,7 +40,8 @@ def _cmd_run(args) -> int:
         return input(f"Allow {desc}? [y/N] ").strip().lower() in ("y", "yes")
 
     toolbox = ToolBox(Executor(cfg.mouse_speed),
-                      capture=lambda: capture(cfg.screenshot_max_width, cfg.grid and not toolbox.relative))
+                      capture=lambda: capture(cfg.screenshot_max_width, cfg.grid and not toolbox.relative),
+                      reader=make_reader())
     toolbox.relative = cfg.relative_coordinates()
     agent = Agent(
         make_client(cfg),
@@ -119,11 +115,6 @@ def _cmd_doctor(args) -> int:
 
         return f"screen {pyautogui.size()[0]}x{pyautogui.size()[1]}"
 
-    def qt():
-        import PySide6
-
-        return PySide6.__version__
-
     def api_key():
         if key == "not-needed" and cfg.provider not in ("ollama", "lmstudio"):
             raise RuntimeError("no API key found; see `opensky init`")
@@ -136,7 +127,6 @@ def _cmd_doctor(args) -> int:
 
     check("screen capture", screen)
     check("mouse and keyboard", gui)
-    check("Qt", qt)
     check("API key", api_key)
     check("voice input", voice_check)
 
@@ -165,7 +155,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", action="version", version=f"opensky {__version__}")
     sub = parser.add_subparsers(dest="command")
 
-    sub.add_parser("ui", help="launch the desktop app (default)")
     sub.add_parser("engine", help="serve the desktop shell over stdin/stdout (JSON lines)")
 
     p_run = sub.add_parser("run", help="run one task from the terminal")
@@ -182,8 +171,11 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     handlers = {"run": _cmd_run, "init": _cmd_init, "doctor": _cmd_doctor, "engine": _cmd_engine}
+    if args.command is None:  # the desktop app lives in desktop/ and starts the engine itself
+        parser.print_help()
+        return 0
     try:
-        return handlers.get(args.command, _cmd_ui)(args)
+        return handlers[args.command](args)
     except ValueError as e:  # configuration problems
         print(f"opensky: {e}", file=sys.stderr)
         return 2
