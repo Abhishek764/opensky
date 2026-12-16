@@ -424,6 +424,7 @@ class Engine:
     def new_chat(self, _msg: dict) -> None:
         if not self.running and self.agent is not None:
             self.agent.reset()
+            self.prewarm()
 
     # -- called by the agent thread --------------------------------------------
 

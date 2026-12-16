@@ -104,6 +104,20 @@ def test_the_conversation_can_start_before_the_first_task():
     assert "hello" in texts(server.turns[0])
 
 
+
+def test_a_new_chat_gets_its_conversation_before_its_first_task():
+    server = FakeServer([json.dumps({"say": "Hi.", "calls": []}), json.dumps({"say": "Hello again.", "calls": []})])
+    agent, _ = make([server])
+    agent.run("hi")
+    agent.reset()
+    agent.client.warm(agent.model, agent.messages, agent.toolbox.schemas())
+    assert len(server.threads) == 2  # started while idle
+    agent.run("hi again")
+    assert len(server.threads) == 2
+    assert [t["threadId"] for t in server.turns] == ["t1", "t2"]
+    agent.client.warm(agent.model, agent.messages, agent.toolbox.schemas())
+    assert len(server.threads) == 2  # warming mid-chat keeps the conversation
+
 FEATURES = """apps                       stable             true
 plugins                    stable             true
 view_image                 stable             true

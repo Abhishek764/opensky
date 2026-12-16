@@ -176,7 +176,7 @@ class CodexClient:
         when the agent's instructions are known (another 1.4 s, measured)."""
         with self.lock:
             rpc = self._server()
-            if messages is not None and self.thread is None:
+            if messages is not None and (self.thread is None or len(messages) < self.sent):  # none yet, or a new chat
                 self._start_thread(rpc, model or None, messages, tools or [])
 
     def _server(self) -> Rpc:
