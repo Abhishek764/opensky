@@ -144,9 +144,11 @@ with **Start with Windows** in the tray menu.
 
 Everyday commands skip the model and happen at once: "make it bigger", "zoom
 out", "scroll down", "go back", "new tab", "close the tab", "copy", "paste",
-"undo", "save", "press enter", "volume up", "show the desktop", "minimize", and
-"write ..." or "type ..." to type words where the cursor is ("write who are
-you"). "Open Chrome" and other apps work the same way. Anything else goes to
+"undo", "save", "press enter", "volume up", "show the desktop", "minimize",
+"find on this page", and "write ..." or "type ..." to type words where the
+cursor is ("write who are you"). Within 15 seconds of a scroll, zoom, volume or
+tab command, "again", "more" or "keep going" repeats it and "a little more"
+scrolls half as far. "Open Chrome" and other apps work the same way. Anything else goes to
 the model, which takes about 4 to 5 seconds a step on the ChatGPT plan. When
 the model knows its actions finish the job (a shortcut, an app, some typing) it
 says so in the same reply, and OpenSky stops there instead of spending another

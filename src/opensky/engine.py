@@ -524,6 +524,7 @@ def _stdout_emitter() -> Emit:
 
 def serve() -> int:
     """Run the engine on stdin/stdout until the shell closes stdin."""
+    from opensky import commands
     from opensky import context as ctx
     from opensky.actions import Executor
     from opensky.agent import Agent
@@ -564,10 +565,10 @@ def serve() -> int:
         return agent
 
     engine = Engine(cfg, emit, make_agent)
+    recall = commands.Recall()
 
     def quick(text: str) -> str | None:
         """Open an app, or run an everyday command, at once and without the model."""
-        from opensky import commands
         from opensky.apps import quick_open
 
         hit = quick_open(text)
@@ -579,7 +580,7 @@ def serve() -> int:
             except Exception as e:
                 return f"Could not open {name}: {e}"
             return f"Opened {name}."
-        command = None if engine.cfg.confirm_all_actions else commands.parse(text)
+        command = None if engine.cfg.confirm_all_actions else recall.parse(text, time.monotonic())
         if command is None:
             return None
         emit({"type": "tool", "text": command.done})
