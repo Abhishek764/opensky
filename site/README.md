@@ -19,4 +19,8 @@ npm run build    # type-check, build, prerender into dist/
   (`Replay.tsx`) and the page's scroll scenes (`src/scroll.ts`: photo parallax, `data-rise` reveals,
   the footer word). Motion runs what React state drives: the Modes tabs and panels, and button
   hover and press. Under reduced motion, GSAP builds nothing and Motion skips transforms.
+- The hero sky is a three.js scene (`src/components/Clouds.tsx`): about 1,900 billboard puffs shaded
+  in a shader, drifting on the wind, with the camera steered by the pointer and sunk into the clouds
+  by scroll. three.js loads after the page is up; under reduced motion or without WebGL it never
+  starts and the photograph shows. Product shots lean toward the pointer in 3D (`Tilt.tsx`, Motion).
 - `src/components/reactbits` holds an adapted React Bits component (BlurText).

@@ -1,8 +1,10 @@
 import { MotionConfig } from 'motion/react'
 import BlurText from './components/reactbits/BlurText'
 import Button from './components/Button'
+import Clouds from './components/Clouds'
 import Modes from './components/Modes'
 import Replay from './components/Replay'
+import Tilt from './components/Tilt'
 import Wind from './components/Wind'
 import { CAPTURES } from './captures'
 import { asset, INSTALLER, RELEASE, REPO } from './links'
@@ -44,6 +46,7 @@ function Hero() {
             style={{ objectPosition: '40% 60%' }}
             fetchPriority="high"
           />
+          <Clouds />
         </div>
         <Wind count={60} />
         <div className="container hero__inner">
@@ -67,7 +70,9 @@ function Hero() {
             <p className="meta">Free and MIT licensed. Windows 10 and 11, 275&nbsp;MB.</p>
           </div>
           <div className="hero__stage">
-            <Replay id="replay" sky={false} />
+            <Tilt max={5}>
+              <Replay id="replay" sky={false} />
+            </Tilt>
           </div>
         </div>
       </div>
@@ -193,7 +198,9 @@ function Close() {
         </div>
         <div className="close__side">
           <figure className="close__shot" data-kind="product" data-rise>
+            <Tilt>
             <img src={asset('captures/bar-sorted.png')} width={CAPTURES['bar-sorted'].width} height={CAPTURES['bar-sorted'].height} alt="The OpenSky bar reporting: Done. 214 files moved into Documents, Images, Installers and Archives." loading="lazy" />
+            </Tilt>
           </figure>
           <div className="close__code" data-rise>
             <p className="meta">Or run it from source, with Python 3.10 or newer:</p>

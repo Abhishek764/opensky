@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { motion, type Variants } from 'motion/react'
 import { asset } from '../links'
+import Tilt from './Tilt'
 import { CAPTURES } from '../captures'
 
 type Mode = {
@@ -114,6 +115,7 @@ export default function Modes({ head }: { head: ReactNode }) {
                 </div>
                 {m.shots.map((shot) => (
                   <motion.div key={shot.img} className="modes__frame" style={{ maxWidth: Math.min(shot.w, 600) }} variants={PART}>
+                    <Tilt>
                     <img src={asset(shot.img)} width={shot.w} height={shot.h} alt={shot.alt} loading="lazy" />
                     {m.mark && (
                       <motion.span
@@ -128,6 +130,7 @@ export default function Modes({ head }: { head: ReactNode }) {
                         }}
                       />
                     )}
+                    </Tilt>
                   </motion.div>
                 ))}
               </motion.figure>

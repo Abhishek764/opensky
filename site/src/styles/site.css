@@ -61,6 +61,13 @@ h1, h2 { font-weight: var(--display-weight); line-height: 1.02; }
 .hero__sky { position: absolute; inset: 0; z-index: 0; }
 .hero__sky::after { content: ""; position: absolute; inset: 0; z-index: 2; background: linear-gradient(90deg, color-mix(in oklab, var(--color-paper) 78%, transparent) 0%, color-mix(in oklab, var(--color-paper) 52%, transparent) 38%, transparent 62%); pointer-events: none; }
 .hero .wind { z-index: 1; }
+/* The WebGL sky (Clouds.tsx) over the photograph: its own gradient, faded in once the first frame is drawn. */
+.clouds { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; background: linear-gradient(180deg, #3d7cc4 0%, #6fa6de 38%, #a9cbec 62%, #d9e7f4 100%); opacity: 0; transition: opacity 1.4s var(--ease-out); pointer-events: none; }
+.clouds.is-on { opacity: 1; }
+
+/* Tilt.tsx: a card leaning toward the pointer */
+.tilt { perspective: 1100px; }
+.tilt__card { position: relative; transform-style: preserve-3d; will-change: transform; }
 .hero__inner { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--gap-columns); row-gap: var(--space-xl); align-items: center; padding-block: calc(var(--nav-h) + var(--space-xl)) var(--space-2xl); }
 .hero__text { grid-column: 1 / span 5; display: grid; gap: var(--space-lg); justify-items: start; }
 .hero__head { max-width: 11ch; }
