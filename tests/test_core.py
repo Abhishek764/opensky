@@ -230,3 +230,16 @@ def test_opensky_with_no_command_prints_help(capsys):
 
     assert main([]) == 0
     assert "engine" in capsys.readouterr().out
+
+
+def test_the_engine_and_the_desktop_app_carry_one_version():
+    import json
+    import re
+    from pathlib import Path
+
+    from opensky import __version__
+
+    root = Path(__file__).resolve().parent.parent
+    pyproject = re.search(r'^version = "([^"]+)"', (root / "pyproject.toml").read_text(encoding="utf-8"), re.M)
+    desktop = json.loads((root / "desktop" / "package.json").read_text(encoding="utf-8"))["version"]
+    assert pyproject.group(1) == __version__ == desktop
