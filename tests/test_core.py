@@ -85,6 +85,23 @@ def test_open_refuses_dangerous_schemes(target):
         Executor().open(target)
 
 
+def test_macos_open_checks_that_launch_services_accepted_the_app(monkeypatch):
+    from subprocess import CalledProcessError
+
+    from opensky import actions
+
+    def rejected(args, *, check, timeout):
+        assert args == ["open", "-a", "/Applications/Safari.app"]
+        assert check and timeout == 5
+        raise CalledProcessError(1, args)
+
+    monkeypatch.setattr(actions.sys, "platform", "darwin")
+    monkeypatch.setattr(actions.subprocess, "run", rejected)
+
+    with pytest.raises(CalledProcessError):
+        Executor().open("/Applications/Safari.app")
+
+
 # -- config -----------------------------------------------------------------
 
 

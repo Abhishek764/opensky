@@ -591,6 +591,8 @@ def serve() -> int:
         """Open an app, or run an everyday command, at once and without the model."""
         from opensky.apps import quick_open
 
+        if engine.cfg.confirm_all_actions:
+            return None
         hit = quick_open(text)
         if hit is not None:
             name, program = hit
@@ -600,8 +602,6 @@ def serve() -> int:
             except Exception as e:
                 return f"Could not open {name}: {e}"
             return f"Opened {name}."
-        if engine.cfg.confirm_all_actions:
-            return None
         command = recall.parse(text, time.monotonic())
         if command is None:
             return press_named(text)

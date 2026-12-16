@@ -167,9 +167,9 @@ Transcribing starts as soon as you pause, so the
 text is ready within about 0.1 s of the end of your sentence (measured on five
 spoken commands; 0.55 s without the early start). If you carry on talking, the
 early text is dropped and the whole sentence is transcribed again.
-"Open Chrome" and similar commands skip the model and open the app you named
-in about a millisecond; if that app isn't on the PC, OpenSky says so instead of
-opening a different one.
+"Open Chrome," "Open Safari," and similar commands skip the model when OpenSky
+finds the named app in the Windows Start menu or registry, or in a standard
+macOS Applications folder. How soon the app appears depends on its startup time.
 
 ### Platform notes
 
