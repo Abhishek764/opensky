@@ -37,11 +37,9 @@ PRESETS: dict[str, tuple[str, str, str | None]] = {
     "lmstudio": ("http://localhost:1234/v1", "local-model", None),
     "perplexity": ("https://api.perplexity.ai", "sonar-pro", "PERPLEXITY_API_KEY"),
     "deepseek": ("https://api.deepseek.com", "deepseek-chat", "DEEPSEEK_API_KEY"),
-    "cerebras": ("https://api.cerebras.ai/v1", "llama-3.3-70b", "CEREBRAS_API_KEY"),
     "fireworks": ("https://api.fireworks.ai/inference/v1", "accounts/fireworks/models/llama-v4-maverick-instruct", "FIREWORKS_API_KEY"),
     "deepinfra": ("https://api.deepinfra.com/v1/openai", "meta-llama/Llama-4-Maverick-17B-128E-Instruct", "DEEPINFRA_API_KEY"),
     "huggingface": ("https://router.huggingface.co/v1", "Qwen/Qwen2.5-VL-72B-Instruct", "HF_TOKEN"),
-    "nvidia": ("https://integrate.api.nvidia.com/v1", "nvidia/llama-3.1-nemotron-70b-instruct", "NVIDIA_API_KEY"),
     "sambanova": ("https://api.sambanova.ai/v1", "Meta-Llama-4-Maverick-17B-128E-Instruct", "SAMBANOVA_API_KEY"),
     "github": ("https://models.github.ai/inference", "openai/gpt-4.1", "GITHUB_TOKEN"),
 }

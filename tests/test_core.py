@@ -136,7 +136,8 @@ def test_custom_provider_needs_base_url_and_model():
         Config(provider="acme", base_url="http://localhost:9999/v1").resolve()
 
 
-def test_custom_provider_resolves_from_config():
+def test_custom_provider_resolves_from_config(monkeypatch):
+    monkeypatch.delenv("OPENSKY_API_KEY", raising=False)
     base, model, key = Config(
         provider="acme", base_url="http://localhost:9999/v1", model="acme-v1",
     ).resolve()

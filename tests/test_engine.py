@@ -173,7 +173,8 @@ def test_a_custom_provider_is_listed_in_settings_without_a_key():
     assert by_id["on-prem"]["has_key"] is False
 
 
-def test_a_custom_provider_without_a_key_can_still_run_a_local_endpoint():
+def test_a_custom_provider_without_a_key_can_still_run_a_local_endpoint(monkeypatch):
+    monkeypatch.delenv("OPENSKY_API_KEY", raising=False)
     """resolve() requires base_url + model for custom providers; no key is fine for a local server."""
     base, model, key = Config(provider="on-prem", base_url="http://localhost:8080/v1",
                               model="local-v1").resolve()

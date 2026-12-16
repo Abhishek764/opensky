@@ -194,11 +194,9 @@ API, so any model with **vision and tool calling** works.
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | hundreds of models behind one key |
 | Perplexity | `perplexity` | `PERPLEXITY_API_KEY` | default `sonar-pro` |
 | DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | default `deepseek-chat` |
-| Cerebras | `cerebras` | `CEREBRAS_API_KEY` | default `llama-3.3-70b` |
 | Fireworks AI | `fireworks` | `FIREWORKS_API_KEY` | open-weight models |
 | DeepInfra | `deepinfra` | `DEEPINFRA_API_KEY` | open-weight models |
 | Hugging Face | `huggingface` | `HF_TOKEN` | router endpoints |
-| NVIDIA NIM | `nvidia` | `NVIDIA_API_KEY` | default `nvidia/llama-3.1-nemotron-70b-instruct` |
 | SambaNova | `sambanova` | `SAMBANOVA_API_KEY` | default `Meta-Llama-4-Maverick-17B-128E-Instruct` |
 | GitHub Models | `github` | `GITHUB_TOKEN` | default `openai/gpt-4.1` |
 | Ollama | `ollama` | none | local, e.g. `qwen2.5vl:7b` |

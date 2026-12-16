@@ -45,11 +45,9 @@ KEY_HELP = {
     "together": "api.together.ai/settings/api-keys",
     "perplexity": "perplexity.ai/settings/api",
     "deepseek": "platform.deepseek.com/api-keys",
-    "cerebras": "cerebras.ai",
     "fireworks": "fireworks.ai/api-keys",
     "deepinfra": "deepinfra.com/dashboard?tab=api-keys",
     "huggingface": "huggingface.co/settings/tokens",
-    "nvidia": "build.nvidia.com",
     "sambanova": "cloud.sambanova.ai",
     "github": "github.com/settings/personal-access-tokens",
     "ollama": "No key: run `ollama serve`",
@@ -58,9 +56,9 @@ KEY_HELP = {
 LABELS = {
     "openai": "OpenAI", "anthropic": "Anthropic (Claude)", "gemini": "Google Gemini", "xai": "xAI Grok",
     "groq": "Groq", "mistral": "Mistral", "together": "Together AI", "openrouter": "OpenRouter",
-    "perplexity": "Perplexity", "deepseek": "DeepSeek", "cerebras": "Cerebras",
+    "perplexity": "Perplexity", "deepseek": "DeepSeek",
     "fireworks": "Fireworks AI", "deepinfra": "DeepInfra", "huggingface": "Hugging Face",
-    "nvidia": "NVIDIA NIM", "sambanova": "SambaNova", "github": "GitHub Models",
+    "sambanova": "SambaNova", "github": "GitHub Models",
     "ollama": "Ollama (on this PC)", "lmstudio": "LM Studio (on this PC)",
 }
 def _base_url(value) -> str | None:
@@ -222,6 +220,13 @@ class Engine:
         provider = msg.get("provider")
         if not provider or not isinstance(provider, str):
             raise ValueError("provider is required")
+        if provider == "stt":
+            raise ValueError('"stt" is reserved for speech-to-text credentials')
+        key = (msg.get("api_key") or "").strip()
+        if key and provider not in BACKENDS and not secrets.set_key(provider, key):
+            raise RuntimeError(
+                f"Could not save the key for {provider!r} to your credential store"
+            )
         cfg = self.cfg
         changes = {  # every field is checked before any of them changes
             "provider": provider,
@@ -236,9 +241,6 @@ class Engine:
         }
         for name, value in changes.items():
             setattr(cfg, name, value)
-        key = (msg.get("api_key") or "").strip()
-        if key and provider not in BACKENDS:
-            secrets.set_key(provider, key)
         self.save(self.cfg)
         self.on_saved(self.cfg)
         old, self.agent = self.agent, None  # rebuilt with the new provider
@@ -264,12 +266,24 @@ class Engine:
         provider = msg.get("provider")
         if provider in BACKENDS:
             return []
-        base = _base_url(msg.get("base_url")) or self.cfg.base_url or (
-            PRESETS[provider][0] if provider in PRESETS else ""
-        )
+        explicit = _base_url(msg.get("base_url"))
+        if explicit:
+            base = explicit
+        elif provider == self.cfg.provider:
+            # the active provider's own endpoint, never another provider's
+            base = self.cfg.base_url or ""
+        elif provider in PRESETS:
+            base = PRESETS[provider][0]
+        else:
+            base = ""
         if not base:
             return []
-        key = (msg.get("api_key") or "").strip() or secrets.get_key(provider) or ""
+        key = (
+            (msg.get("api_key") or "").strip()
+            or os.environ.get("OPENSKY_API_KEY")
+            or secrets.get_key(provider)
+            or ""
+        )
         return list_models(base, key)
 
     def run_task(self, msg: dict) -> None:
