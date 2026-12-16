@@ -145,6 +145,7 @@ h1 {
 input[type='password'],
 input[type='url'],
 #model,
+#microphone,
 #instructions,
 .shortcut {
   width: 100%;
@@ -159,6 +160,7 @@ input[type='url'],
 input[type='password']:hover,
 input[type='url']:hover,
 #model:hover,
+#microphone:hover,
 #instructions:hover,
 .shortcut:hover {
   border-color: var(--muted);

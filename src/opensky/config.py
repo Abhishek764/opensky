@@ -54,6 +54,7 @@ class Config:
     mouse_interrupt: bool = True
     grab_selection: bool = True
     wake_word: bool = False  # True: with no task running, act only on sentences that start with "Sky"
+    microphone: str = ""  # input device name; empty means the system default microphone
     instructions: str = ""  # the user's own rules, added to every task
 
     stt_model: str = "whisper-1"

@@ -203,6 +203,10 @@ class FakeRecorder:
         self.heard_at = 0.0  # when sound last came in
         self.starts = self.refreshed = 0
         self.broken = False  # no microphone to open
+        self.microphone = ""
+
+    def microphones(self):
+        return ["USB headset", "Laptop microphone"]
 
     def start(self, on_level, on_done, continuous=False, on_pause=None):
         self.starts += 1
@@ -477,3 +481,25 @@ def test_no_with_a_correction_denies_and_passes_the_correction_on():
     assert shell.next("finished")["answer"] == "Wrote to Alex instead."
     assert shell.executor.calls == []
     assert "write to Alex" in json.dumps(shell.client.requests[1]["messages"])
+
+
+def test_microphone_choice_is_saved_listed_and_reopens_the_mic():
+    shell = Shell()
+    recorder = with_voice(shell, "say hello")
+    shell.send(type="voice.start")
+    assert shell.next("recording")["on"] is True
+    shell.next("level")
+    starts = recorder.starts
+    shell.send(type="settings.save", id=1, provider="openai", microphone="  USB headset  ")
+    assert shell.reply_to(1)["ok"] is True
+    assert shell.saved[-1].microphone == "USB headset"
+    assert recorder.starts == starts + 1  # reopened at once, no restart
+    assert recorder.microphone == "USB headset"
+    shell.send(type="settings.get", id=2)
+    assert shell.reply_to(2)["result"]["config"]["microphone"] == "USB headset"
+    shell.send(type="microphones.list", id=3)
+    assert shell.reply_to(3)["result"] == ["USB headset", "Laptop microphone"]
+    # Saving again without a microphone field keeps the choice (older shells).
+    shell.send(type="settings.save", id=4, provider="openai")
+    assert shell.reply_to(4)["ok"] is True
+    assert shell.saved[-1].microphone == "USB headset"

@@ -75,8 +75,21 @@ class SilenceDetector:
         return None
 
 
+def input_devices() -> list[str]:
+    """Names of the microphones sounddevice can open, each once, in system order."""
+    import sounddevice as sd
+
+    names: list[str] = []
+    for device in sd.query_devices():
+        name = str(device.get("name") or "").strip()
+        if name and device.get("max_input_channels", 0) > 0 and name not in names:
+            names.append(name)
+    return names
+
+
 class Recorder:
-    def __init__(self) -> None:
+    def __init__(self, microphone: str = "") -> None:
+        self.microphone = microphone  # device name; empty means the system default
         self._chunks: list = []
         self._stream = None
         self._lock = threading.Lock()
@@ -99,10 +112,32 @@ class Recorder:
 
         self._chunks = []
         self._arm(on_level, on_done, continuous, on_pause, time.monotonic())
-        self._stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16",
-                                      callback=lambda indata, *_: self._chunk(indata, time.monotonic()),
-                                      blocksize=SAMPLE_RATE // 20)
-        self._stream.start()
+        callback = lambda indata, *_: self._chunk(indata, time.monotonic())  # noqa: E731
+        try:
+            self._stream = self._open(sd, self.microphone or None, callback)
+        except Exception:
+            if not self.microphone:
+                raise
+            # The chosen microphone was unplugged: fall back to the default
+            # rather than leaving OpenSky deaf.
+            logging.getLogger(__name__).warning(
+                "microphone %r could not be opened; using the system default", self.microphone, exc_info=True)
+            self._stream = self._open(sd, None, callback)
+
+    @staticmethod
+    def _open(sd, device: str | None, callback):
+        stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", device=device,
+                                callback=callback, blocksize=SAMPLE_RATE // 20)
+        try:
+            stream.start()
+        except Exception:
+            stream.close()
+            raise
+        return stream
+
+    def microphones(self) -> list[str]:
+        self.refresh()  # find microphones plugged in since start-up
+        return input_devices()
 
     def _arm(self, on_level, on_done, continuous, on_pause, now: float) -> None:
         self._detector = SilenceDetector()

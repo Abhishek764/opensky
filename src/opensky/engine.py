@@ -107,7 +107,7 @@ def _instructions(value) -> str:
 
 
 SETTABLE = ("provider", "model", "base_url", "mouse_speed", "confirm_all_actions", "grab_selection", "wake_word",
-            "instructions")
+            "instructions", "microphone")
 
 
 def providers() -> list[dict]:
@@ -203,6 +203,7 @@ class Engine:
         if provider not in PRESETS and provider not in BACKENDS:
             raise ValueError(f"unknown provider {provider!r}")
         cfg = self.cfg
+        old_microphone = cfg.microphone
         changes = {  # every field is checked before any of them changes
             "provider": provider,
             "hotkey": _hotkey(msg["hotkey"]) if msg.get("hotkey") else cfg.hotkey,
@@ -213,6 +214,7 @@ class Engine:
             "grab_selection": bool(msg.get("grab_selection", cfg.grab_selection)),
             "wake_word": bool(msg.get("wake_word", cfg.wake_word)),
             "instructions": _instructions(msg.get("instructions", cfg.instructions)),
+            "microphone": str(msg.get("microphone", cfg.microphone) or "").strip(),
         }
         for name, value in changes.items():
             setattr(cfg, name, value)
@@ -221,6 +223,11 @@ class Engine:
             secrets.set_key(provider, key)
         self.save(self.cfg)
         self.on_saved(self.cfg)
+        if cfg.microphone != old_microphone and self.recording and not self.muted:
+            self._end_listening()  # reopen on the newly chosen microphone, no restart needed
+            if self.recorder is not None:
+                self.recorder.refresh()
+            self.listen()
         old, self.agent = self.agent, None  # rebuilt with the new provider
         if not self.running:  # a running task keeps its client until it finishes
             if old is not None:
@@ -247,6 +254,18 @@ class Engine:
         base = _base_url(msg.get("base_url")) or PRESETS[provider][0]
         key = (msg.get("api_key") or "").strip() or secrets.get_key(provider) or ""
         return list_models(base, key)
+
+    def list_microphones(self, _msg: dict) -> list[str]:
+        """Input device names for the settings picker; empty when voice support is missing."""
+        try:
+            if self.recorder is not None and hasattr(self.recorder, "microphones"):
+                return list(self.recorder.microphones())
+            from opensky.voice import input_devices
+
+            return input_devices()
+        except Exception:
+            log.warning("could not list microphones", exc_info=True)
+            return []
 
     def run_task(self, msg: dict) -> None:
         text = str(msg.get("text", "")).strip()
@@ -315,6 +334,8 @@ class Engine:
             return
         self.recording = True
         self.emit({"type": "recording", "on": True})
+        if hasattr(self.recorder, "microphone"):
+            self.recorder.microphone = self.cfg.microphone
         try:
             self.recorder.start(on_level=lambda level: self.emit({"type": "level", "value": round(level, 3)}),
                                 on_done=self._sentence_done, continuous=True, on_pause=self._paused)
@@ -446,6 +467,7 @@ COMMANDS: dict[str, Callable[[Engine, dict], Any]] = {
     "settings.get": Engine.get_settings,
     "settings.save": Engine.save_settings,
     "models.list": Engine.list_models,
+    "microphones.list": Engine.list_microphones,
     "task.run": Engine.run_task,
     "task.stop": Engine.stop,
     "task.confirm": Engine.confirm_answer,
@@ -475,7 +497,7 @@ def _wire_voice(engine: Engine) -> None:
         engine.transcribe = cloud
     if engine.cfg.speech_model == "parakeet" and parakeet.runtime_available():  # takes over once it is ready
         threading.Thread(target=_quietly, args=(lambda: _use_parakeet(engine),), daemon=True).start()
-    engine.recorder = voice.Recorder()
+    engine.recorder = voice.Recorder(engine.cfg.microphone)
 
 
 def _use_parakeet(engine: Engine) -> None:

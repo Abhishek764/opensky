@@ -243,3 +243,72 @@ def test_the_engine_and_the_desktop_app_carry_one_version():
     pyproject = re.search(r'^version = "([^"]+)"', (root / "pyproject.toml").read_text(encoding="utf-8"), re.M)
     desktop = json.loads((root / "desktop" / "package.json").read_text(encoding="utf-8"))["version"]
     assert pyproject.group(1) == __version__ == desktop
+
+
+class _FakeStream:
+    opened = []
+
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+        _FakeStream.opened.append(kwargs)
+        if kwargs.get("device") == "Unplugged headset":
+            raise OSError("no such device")
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def _fake_sounddevice(monkeypatch):
+    import sys
+    import types
+
+    _FakeStream.opened = []
+    fake = types.SimpleNamespace(
+        InputStream=_FakeStream,
+        query_devices=lambda: [
+            {"name": "USB headset", "max_input_channels": 1},
+            {"name": "Speakers", "max_input_channels": 0},
+            {"name": "USB headset", "max_input_channels": 2},
+            {"name": "Laptop microphone", "max_input_channels": 1},
+        ],
+    )
+    monkeypatch.setitem(sys.modules, "sounddevice", fake)
+    return fake
+
+
+def test_recorder_opens_the_chosen_microphone(monkeypatch):
+    from opensky.voice import Recorder, input_devices
+
+    _fake_sounddevice(monkeypatch)
+    assert input_devices() == ["USB headset", "Laptop microphone"]
+    rec = Recorder("USB headset")
+    rec.start()
+    assert _FakeStream.opened[-1]["device"] == "USB headset"
+    rec.stop()
+
+
+def test_recorder_falls_back_to_the_default_when_the_chosen_mic_is_gone(monkeypatch):
+    from opensky.voice import Recorder
+
+    _fake_sounddevice(monkeypatch)
+    rec = Recorder("Unplugged headset")
+    rec.start()  # must not leave OpenSky deaf
+    assert [call["device"] for call in _FakeStream.opened] == ["Unplugged headset", None]
+    assert rec.recording
+    rec.stop()
+
+
+def test_recorder_without_a_choice_uses_the_system_default(monkeypatch):
+    from opensky.voice import Recorder
+
+    _fake_sounddevice(monkeypatch)
+    rec = Recorder()
+    rec.start()
+    assert _FakeStream.opened[-1]["device"] is None
+    rec.stop()
