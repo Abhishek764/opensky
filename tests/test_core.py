@@ -36,7 +36,7 @@ def test_grid_keeps_size():
 
 
 def test_data_url():
-    assert Screenshot(Image.new("RGB", (4, 4)), 1, 0, 0).data_url().startswith("data:image/png;base64,")
+    assert Screenshot(Image.new("RGB", (4, 4)), 1, 0, 0).data_url().startswith("data:image/jpeg;base64,")
 
 
 # -- safety -----------------------------------------------------------------

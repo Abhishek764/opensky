@@ -102,7 +102,7 @@ def _opencode_argv(b: CliBackend, work: Path, image: Path | None, model: str | N
 
 
 def _gemini_argv(b: CliBackend, work: Path, image: Path | None, model: str | None) -> list[str]:
-    text = "Follow the instructions in @prompt.txt" + (" The screen is @screen.png" if image else "")
+    text = "Follow the instructions in @prompt.txt" + (" The screen is @screen.jpg" if image else "")
     argv = [b.path() or b.exe, "-p", text]
     return argv + (["-m", model] if model else [])
 
@@ -253,10 +253,10 @@ class CliClient:
             prompt = render_prompt(messages, tools)
             (work / "prompt.txt").write_text(prompt, encoding="utf-8")
             image = None
-            png = newest_image(messages)
-            if png:
-                image = work / "screen.png"
-                image.write_bytes(png)
+            screen = newest_image(messages)
+            if screen:
+                image = work / "screen.jpg"
+                image.write_bytes(screen)
             argv = self.backend.argv(self.backend, work, image, model or self.backend.default_model)
             out = self.run(argv, prompt, work)
             reply = (work / "reply.txt").read_text(encoding="utf-8") if self.backend.reads_output_file else out

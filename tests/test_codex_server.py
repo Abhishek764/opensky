@@ -60,7 +60,7 @@ def test_steps_share_one_thread_and_send_only_whats_new():
     first, second = server.turns
     assert first["threadId"] == second["threadId"] == "t1"
     assert "press the button" in texts(first)
-    assert first["input"][-1]["type"] == "image" and first["input"][-1]["url"].startswith("data:image/png")
+    assert first["input"][-1]["type"] == "image" and first["input"][-1]["url"].startswith("data:image/jpeg")
     assert "RESULT" in texts(second) and "press the button" not in texts(second)
     assert second["input"][-1]["type"] == "image"
 

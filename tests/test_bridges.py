@@ -19,11 +19,11 @@ class FakeCli:
         self.seen = []
 
     def __call__(self, argv, stdin, cwd: Path):
-        images = [a for a in argv if a.endswith(".png")]
+        images = [a for a in argv if a.endswith(".jpg")]
         self.seen.append({
             "argv": argv,
             "prompt": (cwd / "prompt.txt").read_text(encoding="utf-8"),
-            "image_bytes": Path(images[0]).read_bytes()[:8] if images else None,
+            "image_bytes": Path(images[0]).read_bytes()[:3] if images else None,
         })
         text = self.replies.pop(0)
         if self.to_file:
@@ -46,7 +46,7 @@ def test_cli_model_drives_the_agent(executor):
     assert answer == "Compose is open."
     assert executor.calls == [("click", 20, 40, "left", 1)]  # screenshot scale 2.0
     first = cli.seen[0]
-    assert first["image_bytes"] == b"\x89PNG\r\n\x1a\n"  # the screen goes along as a real PNG
+    assert first["image_bytes"] == b"\xff\xd8\xff"  # the screen goes along as a real JPEG
     assert "open the compose window" in first["prompt"]
     assert "- click:" in first["prompt"]
     assert "YOU CALLED: click" in cli.seen[1]["prompt"]  # the next turn sees what it did
