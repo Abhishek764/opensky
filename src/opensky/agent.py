@@ -3,7 +3,9 @@
 Older computer-use agents spend a whole model round trip asking for a
 screenshot after every action. OpenSky instead attaches a fresh screenshot
 automatically once a batch of actions settles, and lets the model chain several
-actions per turn. That halves the round trips for most tasks.
+actions per turn. That halves the round trips for most tasks. The reply is
+streamed, and each action runs as soon as the model has finished writing it,
+while it is still writing the next.
 """
 
 from __future__ import annotations
@@ -12,7 +14,8 @@ import json
 import queue
 import threading
 import time
-from typing import Callable
+from types import SimpleNamespace
+from typing import Callable, Iterator
 
 from opensky import safety
 from opensky.tools import APP_START, ToolBox, ToolResult
@@ -41,6 +44,58 @@ OnEvent = Callable[[str, str], None]
 
 class Stopped(Exception):
     pass
+
+
+class Turn:
+    """One model reply. Iterating it yields each tool call as soon as it is complete.
+
+    A streamed reply arrives in pieces: a call is complete once the next one starts, or the
+    stream ends. A client that answers in one piece (the CLI bridges) yields all its calls at once.
+    """
+
+    def __init__(self, response) -> None:
+        self.response = response
+        self.content = ""
+        self.calls: list[SimpleNamespace] = []  # the calls yielded so far
+        self.done = False  # the model said its calls finish the task (CLI bridges)
+
+    def __iter__(self) -> Iterator[SimpleNamespace]:
+        if hasattr(self.response, "choices"):
+            msg = self.response.choices[0].message
+            self.content, self.done = msg.content or "", getattr(msg, "done", False) is True
+            for call in msg.tool_calls or []:
+                self.calls.append(call)
+                yield call
+            return
+        parts: dict[int, dict] = {}
+        for chunk in self.response:
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta
+            self.content += getattr(delta, "content", None) or ""
+            for piece in getattr(delta, "tool_calls", None) or []:
+                index = piece.index if piece.index is not None else len(parts)  # some servers leave it out
+                if index not in parts:
+                    yield from self._complete(parts)  # a new call starts: the one before is finished
+                    parts[index] = {"id": "", "name": "", "arguments": ""}
+                part = parts[index]
+                part["id"] = part["id"] or piece.id or ""
+                if piece.function is not None:
+                    part["name"] = part["name"] or piece.function.name or ""
+                    part["arguments"] += piece.function.arguments or ""
+        yield from self._complete(parts)
+
+    def close(self) -> None:
+        """Hang up on a reply still streaming, e.g. when the user stops the task."""
+        getattr(self.response, "close", lambda: None)()
+
+    def _complete(self, parts: dict[int, dict]) -> Iterator[SimpleNamespace]:
+        for index in sorted(parts)[len(self.calls):]:
+            part = parts[index]
+            call = SimpleNamespace(id=part["id"] or f"call_{index}", type="function",
+                                   function=SimpleNamespace(name=part["name"], arguments=part["arguments"]))
+            self.calls.append(call)
+            yield call
 
 
 class Agent:
@@ -162,51 +217,42 @@ class Agent:
             self._catch_up()
             self._prune_images()
             self.on_event("status", "Thinking…")
-            resp = self.client.chat.completions.create(
+            turn = Turn(self.client.chat.completions.create(
                 model=self.model,
                 messages=self.messages,
                 tools=self.toolbox.schemas(),
-            )
+                stream=True,
+            ))
+            acted, slow, all_ok, told = False, False, True, False
+            shots, replies = [], []
+            try:
+                for call in turn:  # each call runs as soon as the model has finished writing it
+                    self._check_stop()
+                    if turn.content and not told:
+                        self.on_event("assistant", turn.content)
+                        told = True
+                    if self._held():  # the rest of the batch was planned on a screen the user is changing
+                        replies.append((call.id, TOOK_OVER))
+                        all_ok = False
+                        continue
+                    result = self._run_call(call)
+                    acted = acted or result.acted
+                    slow = slow or result.slow
+                    all_ok = all_ok and result.ok
+                    if result.screenshot is not None:
+                        shots.append(result.screenshot)
+                    replies.append((call.id, result.text))
+            finally:  # the calls that ran are on record even when the user stops the task part-way
+                turn.close()
+                self._record(turn, replies)
             self._check_stop()
-            msg = resp.choices[0].message
-            calls = list(msg.tool_calls or [])
-            entry: dict = {"role": "assistant", "content": msg.content or ("" if not calls else None)}
-            if calls:
-                entry["tool_calls"] = [
-                    {
-                        "id": c.id,
-                        "type": "function",
-                        "function": {"name": c.function.name, "arguments": c.function.arguments or "{}"},
-                    }
-                    for c in calls
-                ]
-            self.messages.append(entry)
 
-            if msg.content and calls:
-                self.on_event("assistant", msg.content)
-            if not calls:
-                answer = (msg.content or "").strip() or "Done."
+            if not turn.calls:
+                answer = turn.content.strip() or "Done."
                 self.on_event("answer", answer)
                 return answer
-
-            acted, slow, all_ok = False, False, True
-            shots = []
-            for call in calls:
-                self._check_stop()
-                if self._held():  # the rest of the batch was planned on a screen the user is changing
-                    self._tool_reply(call.id, TOOK_OVER)
-                    all_ok = False
-                    continue
-                result = self._run_call(call)
-                acted = acted or result.acted
-                slow = slow or result.slow
-                all_ok = all_ok and result.ok
-                if result.screenshot is not None:
-                    shots.append(result.screenshot)
-                self._tool_reply(call.id, result.text)
-
-            if getattr(msg, "done", False) and all_ok:  # the model said these calls finish it: no checking turn
-                answer = (msg.content or "").strip() or "Done."
+            if turn.done and all_ok:  # the model said these calls finish it: no checking turn
+                answer = turn.content.strip() or "Done."
                 self.on_event("answer", answer)
                 return answer
             if acted and not self._held():
@@ -256,6 +302,17 @@ class Agent:
                     if c["id"] not in answered:
                         self._tool_reply(c["id"], "Not run: the user stopped the task.")
                 break
+
+    def _record(self, turn: "Turn", replies: list[tuple[str, str]]) -> None:
+        entry: dict = {"role": "assistant", "content": turn.content or ("" if not turn.calls else None)}
+        if turn.calls:
+            entry["tool_calls"] = [
+                {"id": c.id, "type": "function", "function": {"name": c.function.name, "arguments": c.function.arguments or "{}"}}
+                for c in turn.calls
+            ]
+        self.messages.append(entry)
+        for call_id, text in replies:
+            self._tool_reply(call_id, text)
 
     def _tool_reply(self, call_id: str, text: str) -> None:
         self.messages.append({"role": "tool", "tool_call_id": call_id, "content": text})

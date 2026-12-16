@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 from conftest import FakeClient, FakeTime, make_shot, reply, tool_call
 
@@ -246,3 +247,65 @@ def test_custom_instructions_join_the_system_prompt(executor):
     agent = Agent(client, "test-model", box, instructions="Answer in Hindi.")
     agent.run("hi")
     assert "Answer in Hindi." in client.requests[0]["messages"][0]["content"]
+
+
+def _chunk(content=None, index=None, id=None, name=None, arguments=None):
+    calls = None
+    if name is not None or arguments is not None:
+        calls = [SimpleNamespace(index=index, id=id, function=SimpleNamespace(name=name, arguments=arguments))]
+    return SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=content, tool_calls=calls))])
+
+
+class StreamingClient:
+    """Streams scripted replies chunk by chunk, noting what the executor had done before each chunk."""
+
+    def __init__(self, executor, *replies):
+        self.executor = executor
+        self.replies = list(replies)
+        self.done_before = []
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def _create(self, stream=False, **_):
+        assert stream
+        chunks = self.replies.pop(0)
+
+        def play():
+            for chunk in chunks:
+                self.done_before.append(len(self.executor.calls))
+                yield chunk
+        return play()
+
+
+def test_each_streamed_call_runs_before_the_reply_has_finished(executor):
+    first = [_chunk(index=0, id="a", name="click", arguments='{"x": 1,'), _chunk(index=0, arguments=' "y": 2}'),
+             _chunk(index=1, id="b", name="type_text", arguments='{"text": "hi"}'), _chunk(content="")]
+    client = StreamingClient(executor, first, [_chunk(content="Typed it.")])
+    agent, _ = make_agent(client, executor)
+    assert agent.run("type hi") == "Typed it."
+    assert executor.calls == [("click", 2, 4, "left", 1), ("type", "hi")]
+    assert client.done_before[3] == 1  # the click was done while the model was still writing
+    calls = [m for m in agent.messages if m.get("tool_calls")][0]["tool_calls"]
+    assert [(c["id"], c["function"]["arguments"]) for c in calls] == [("a", '{"x": 1, "y": 2}'), ("b", '{"text": "hi"}')]
+
+
+def test_streamed_calls_without_an_index_are_kept_apart(executor):
+    first = [_chunk(id="a", name="press_keys", arguments='{"keys": ["ctrl", "t"]}'),
+             _chunk(id="b", name="type_text", arguments='{"text": "news"}')]
+    agent, _ = make_agent(StreamingClient(executor, first, [_chunk(content="Done.")]), executor)
+    agent.run("new tab, type news")
+    assert executor.calls == [("press", ("ctrl", "t")), ("type", "news")]
+
+
+def test_stopping_mid_stream_leaves_every_call_answered(executor):
+    first = [_chunk(index=0, id="a", name="click", arguments='{"x": 1, "y": 1}'),
+             _chunk(index=1, id="b", name="click", arguments='{"x": 2, "y": 2}'), _chunk(index=2, id="c", name="click",
+                                                                                     arguments='{"x": 3, "y": 3}')]
+    client = StreamingClient(executor, first)
+    agent, _ = make_agent(client, executor)
+    real_click = executor.click
+    executor.click = lambda *a, **k: (real_click(*a, **k), agent.stop())
+    assert agent.run("click three times") == "Stopped."
+    assert len(executor.calls) == 1
+    asked = {c["id"] for m in agent.messages for c in m.get("tool_calls") or []}
+    answered = {m["tool_call_id"] for m in agent.messages if m.get("role") == "tool"}
+    assert asked and asked == answered
