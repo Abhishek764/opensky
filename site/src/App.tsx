@@ -61,7 +61,7 @@ function Hero() {
               <a className="btn btn--primary" href={INSTALLER}>Download for Windows</a>
               <a className="btn btn--secondary" href={REPO}>Read the source</a>
             </div>
-            <p className="meta">Free and MIT licensed. Windows 10 and 11, 57&nbsp;MB.</p>
+            <p className="meta">Free and MIT licensed. Windows 10 and 11, 275&nbsp;MB.</p>
           </div>
           <div className="hero__stage">
             <Replay id="replay" sky={false} />
@@ -194,7 +194,7 @@ function Close() {
           </figure>
           <div className="close__code">
             <p className="meta">Or run it from source, with Python 3.10 or newer:</p>
-            <pre><code>{`pip install git+${REPO}\nopensky`}</code></pre>
+            <pre><code>{`pip install git+${REPO}\nopensky run "open the Wi-Fi settings"`}</code></pre>
             <a className="link-btn" href={`${REPO}/blob/main/CONTRIBUTING.md`}>Read the contributing guide</a>
           </div>
         </div>
