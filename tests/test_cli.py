@@ -20,8 +20,8 @@ class FakeServer:
     def call(self, method, params):
         return {"thread": {"id": "t1"}}
 
-    def turn(self, params):
-        return PONG
+    def stream(self, params):
+        yield PONG
 
     def close(self):
         self.closed = True

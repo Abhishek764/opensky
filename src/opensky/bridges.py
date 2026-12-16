@@ -67,29 +67,11 @@ class CliBackend:
     exe: str
     default_model: str | None
     sign_in: str  # what the user runs once, in a terminal
-    argv: Callable[["CliBackend", Path, Path, str | None], list[str]]
-    reads_output_file: bool = False
-    client: Callable[["CliBackend"], Any] | None = None  # a faster client than one CLI run per step
+    argv: Callable[["CliBackend", Path, Path, str | None], list[str]] | None = None  # one CLI run per step
+    client: Callable[["CliBackend"], Any] | None = None  # or a faster client that keeps the CLI running
 
     def path(self) -> str | None:
         return shutil.which(self.exe)
-
-
-def _codex_argv(b: CliBackend, work: Path, image: Path | None, model: str | None) -> list[str]:
-    (work / "schema.json").write_text(json.dumps(REPLY_SCHEMA), encoding="utf-8")
-    # Codex is a whole coding agent; switch off what a one-shot screen question never uses.
-    # Skill discovery alone cost ~9 s a call (measured: 19 s -> 10 s for a one-word reply).
-    lean = ["--ignore-user-config", "--ignore-rules", "--enable", "skip_host_skill_discovery"]
-    for feature in ("skill_search", "apps", "plugins", "hooks", "shell_snapshot", "computer_use", "browser_use"):
-        lean += ["--disable", feature]
-    argv = [b.path() or b.exe, "exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only",
-            "--color", "never", *lean, "-c", "model_reasoning_effort=low",
-            "--output-schema", str(work / "schema.json"), "-o", str(work / "reply.txt")]
-    if model:
-        argv += ["-m", model]
-    if image:
-        argv += ["-i", str(image)]
-    return argv + ["-"]  # prompt on stdin
 
 
 def _opencode_argv(b: CliBackend, work: Path, image: Path | None, model: str | None) -> list[str]:
@@ -102,7 +84,7 @@ def _opencode_argv(b: CliBackend, work: Path, image: Path | None, model: str | N
 
 
 def _gemini_argv(b: CliBackend, work: Path, image: Path | None, model: str | None) -> list[str]:
-    text = "Follow the instructions in @prompt.txt" + (" The screen is @screen.png" if image else "")
+    text = "Follow the instructions in @prompt.txt" + (" The screen is @screen.jpg" if image else "")
     argv = [b.path() or b.exe, "-p", text]
     return argv + (["-m", model] if model else [])
 
@@ -116,8 +98,7 @@ def _warm_codex(b: CliBackend):
 BACKENDS: dict[str, CliBackend] = {
     b.name: b
     for b in (
-        CliBackend("chatgpt", "ChatGPT plan (Codex CLI)", "codex", None, "codex login", _codex_argv,
-                   reads_output_file=True, client=_warm_codex),
+        CliBackend("chatgpt", "ChatGPT plan (Codex CLI)", "codex", None, "codex login", client=_warm_codex),
         CliBackend("opencode", "OpenCode (its Go plan or your providers)", "opencode", None,
                    "opencode auth login", _opencode_argv),
         CliBackend("gemini-cli", "Google account (Gemini CLI)", "gemini", None, "gemini  (sign in with Google once)",
@@ -195,14 +176,70 @@ def parse_reply(text: str) -> SimpleNamespace:
     data = _first_json_object(text)
     if data is None:
         return SimpleNamespace(content=text.strip(), tool_calls=[])
-    calls = []
-    for c in data.get("calls") or []:
-        args = c.get("arguments_json", c.get("arguments", {}))
-        if not isinstance(args, str):
-            args = json.dumps(args)
-        calls.append(SimpleNamespace(id=f"call_{uuid.uuid4().hex[:12]}", type="function",
-                                     function=SimpleNamespace(name=c.get("name", ""), arguments=args)))
+    calls = [tool_call(c) for c in data.get("calls") or [] if isinstance(c, dict)]
     return SimpleNamespace(content=str(data.get("say") or ""), tool_calls=calls, done=data.get("done") is True)
+
+
+def tool_call(c: dict) -> SimpleNamespace:
+    """One entry of the reply's "calls" as an OpenAI-style tool call."""
+    args = c.get("arguments_json", c.get("arguments", {}))
+    if not isinstance(args, str):
+        args = json.dumps(args)
+    return SimpleNamespace(id=f"call_{uuid.uuid4().hex[:12]}", type="function",
+                           function=SimpleNamespace(name=c.get("name", ""), arguments=args))
+
+
+_KEY = re.compile(r'"((?:[^"\\]|\\.)*)"\s*:\s*')
+_GAP = re.compile(r"[\s,]*")
+
+
+class ReplyStream:
+    """Reads the JSON reply while the model is still writing it. `feed` returns the entries of "calls" whose
+    objects have closed, so the first action can run while the rest is written; `say` fills in once complete."""
+
+    def __init__(self) -> None:
+        self.text = ""
+        self.say: str | None = None
+        self.calls: list[dict] = []
+        self._pos: int | None = None  # how far the reply has been read, once its opening brace is seen
+        self._in_calls = False
+
+    def feed(self, delta: str) -> list[dict]:
+        self.text += delta
+        found: list[dict] = []
+        decode = json.JSONDecoder().raw_decode
+        while True:
+            if self._pos is None:
+                start = self.text.find("{")
+                if start == -1:
+                    return found
+                self._pos = start + 1
+            at = _GAP.match(self.text, self._pos).end()
+            if at >= len(self.text) or (not self._in_calls and self.text[at] == "}"):
+                return found
+            if self._in_calls and self.text[at] == "]":
+                self._in_calls, self._pos = False, at + 1
+                continue
+            if self._in_calls:
+                value_at = at
+            else:
+                key = _KEY.match(self.text, at)
+                if key is None or key.end() >= len(self.text):
+                    return found  # the key, or its value, is still being written
+                if key.group(1) == "calls" and self.text[key.end()] == "[":
+                    self._in_calls, self._pos = True, key.end() + 1
+                    continue
+                value_at = key.end()
+            try:
+                value, end = decode(self.text, value_at)
+            except json.JSONDecodeError:
+                return found
+            if self._in_calls and isinstance(value, dict):
+                self.calls.append(value)
+                found.append(value)
+            elif not self._in_calls and key.group(1) == "say" and isinstance(value, str):
+                self.say = value
+            self._pos = end
 
 
 def _first_json_object(text: str) -> dict | None:
@@ -253,11 +290,10 @@ class CliClient:
             prompt = render_prompt(messages, tools or [])
             (work / "prompt.txt").write_text(prompt, encoding="utf-8")
             image = None
-            png = newest_image(messages)
-            if png:
-                image = work / "screen.png"
-                image.write_bytes(png)
+            screen = newest_image(messages)
+            if screen:
+                image = work / "screen.jpg"
+                image.write_bytes(screen)
             argv = self.backend.argv(self.backend, work, image, model or self.backend.default_model)
-            out = self.run(argv, prompt, work)
-            reply = (work / "reply.txt").read_text(encoding="utf-8") if self.backend.reads_output_file else out
+            reply = self.run(argv, prompt, work)
         return SimpleNamespace(choices=[SimpleNamespace(message=parse_reply(reply))])

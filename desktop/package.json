@@ -22,7 +22,8 @@
     "release": "electron-forge release",
     "lint": "oxlint && oxfmt --check",
     "lint:fix": "oxlint --fix && oxfmt --write",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "capture": "vite build -c vite.renderer.config.mts --base ./ --outDir .vite/renderer/main_window --emptyOutDir && electron scripts/capture.mjs"
   },
   "devDependencies": {
     "@electron-forge/cli": "^8.0.1",
