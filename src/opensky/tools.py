@@ -176,6 +176,14 @@ class ToolBox:
                 return shot
             self.sleep(POLL)
 
+    def show_target(self, args: dict) -> None:
+        """Point at where an action would land, so the user sees it while deciding to allow it."""
+        try:
+            x, y = self._pt(args)
+        except (KeyError, TypeError, ValueError):  # no point, or not numbers: nothing to show
+            return
+        self.overlay.point(x, y, str(args.get("reason", "")))
+
     def _pt(self, args: dict, kx: str = "x", ky: str = "y") -> tuple[int, int]:
         if self.last is None:
             self.look()

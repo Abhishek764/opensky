@@ -77,6 +77,16 @@ def test_sensitive_action_declined(executor):
     assert "declined" in tool_msg["content"]
 
 
+def test_review_shows_where_the_click_would_land(executor, overlay):
+    client = FakeClient([reply(calls=[tool_call("s", "click", '{"x": 5, "y": 6, "sensitive": true, "reason": "send"}')]),
+                         reply("ok")])
+    seen = []
+    agent, _ = make_agent(client, executor, overlay, confirm=lambda d: seen.extend(overlay.calls) or True)
+    agent.run("send it")
+    assert seen == [("point", 10, 12, "send")]  # on screen before the user decides
+    assert executor.calls == [("click", 10, 12, "left", 1)]
+
+
 def test_sensitive_action_without_confirm_is_refused(executor):
     client = FakeClient([reply(calls=[tool_call("s", "press_keys", '{"keys": ["shift", "delete"]}')]), reply("ok")])
     agent, _ = make_agent(client, executor)

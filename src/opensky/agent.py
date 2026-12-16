@@ -272,6 +272,7 @@ class Agent:
         desc = safety.describe(name, args)
         self.on_event("tool", desc)
         if safety.needs_review(name, args, self.confirm_all):
+            self.toolbox.show_target(args)
             if self.confirm is None or not self.confirm(desc):
                 self.on_event("status", "Declined")
                 return ToolResult("The user declined this action. Ask what they want instead, or try another way.", ok=False)
