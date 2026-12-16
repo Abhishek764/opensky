@@ -17,13 +17,14 @@ import tempfile
 import threading
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from typing import Callable, Protocol
+from typing import Callable, Iterator, Protocol
 
 from opensky import __version__
-from opensky.bridges import REPLY_RULES, REPLY_SCHEMA, parse_reply, render_lines, render_tools
+from opensky.bridges import REPLY_RULES, REPLY_SCHEMA, ReplyStream, parse_reply, render_lines, render_tools, tool_call
 
 TURN_TIMEOUT = 120
 STARTUP_TIMEOUT = 60
+INTERRUPT_TIMEOUT = 10
 # Everything a screen planner never uses. Left on, Codex starts the user's MCP servers and sends tool and skill
 # descriptions with every conversation: 18,800 prompt tokens before OpenSky's own, against 9,800 (measured).
 LEAN_FEATURES = (
@@ -69,7 +70,7 @@ def lean_flags(exe: str, run: Callable[..., str] = _codex) -> list[str]:
 
 class Rpc(Protocol):
     def call(self, method: str, params: dict) -> dict: ...
-    def turn(self, params: dict) -> str: ...
+    def stream(self, params: dict) -> Iterator[str]: ...
     def close(self) -> None: ...
 
 
@@ -129,21 +130,43 @@ class AppServer:
                         raise RuntimeError(f"codex {method}: {message['error'].get('message', message['error'])}")
                     return message.get("result") or {}
 
-    def turn(self, params: dict) -> str:
-        self.call("turn/start", params)
-        reply = ""
-        while True:
-            message = self._next(TURN_TIMEOUT)
-            method, data = message.get("method"), message.get("params") or {}
-            if "id" in message and method:  # the server asks for approval; a planner never needs it
-                self._send({"id": message["id"], "result": {"decision": "decline"}})
-            elif method == "item/completed" and data.get("item", {}).get("type") == "agentMessage":
-                reply = data["item"].get("text", "")
-            elif method == "turn/completed":
-                turn = data.get("turn") or {}
-                if turn.get("status") == "failed":
-                    raise RuntimeError(f"ChatGPT: {(turn.get('error') or {}).get('message', 'the turn failed')}")
-                return reply
+    def stream(self, params: dict) -> Iterator[str]:
+        """Run a turn, yielding the reply as the model writes it. Closed early, the turn is interrupted."""
+        turn_id = (self.call("turn/start", params).get("turn") or {}).get("id")
+        written, finished = "", False
+        try:
+            while True:
+                message = self._next(TURN_TIMEOUT)
+                method, data = message.get("method"), message.get("params") or {}
+                if "id" in message and method:  # the server asks for approval; a planner never needs it
+                    self._send({"id": message["id"], "result": {"decision": "decline"}})
+                elif method == "item/agentMessage/delta":
+                    piece = str(data.get("delta") or "")
+                    written += piece
+                    yield piece
+                elif method == "item/completed" and data.get("item", {}).get("type") == "agentMessage":
+                    text = data["item"].get("text", "")
+                    if text.startswith(written) and len(text) > len(written):  # pieces that never came as deltas
+                        rest, written = text[len(written):], text
+                        yield rest
+                elif method == "turn/completed":
+                    finished = True
+                    turn = data.get("turn") or {}
+                    if turn.get("status") == "failed":
+                        raise RuntimeError(f"ChatGPT: {(turn.get('error') or {}).get('message', 'the turn failed')}")
+                    return
+        finally:
+            if not finished and turn_id:
+                self._interrupt(params["threadId"], turn_id)
+
+    def _interrupt(self, thread_id: str, turn_id: str) -> None:
+        """Stop a turn and wait for it to end, so the next one starts on a quiet thread."""
+        try:
+            self.call("turn/interrupt", {"threadId": thread_id, "turnId": turn_id}, INTERRUPT_TIMEOUT)
+            while self._next(INTERRUPT_TIMEOUT).get("method") != "turn/completed":
+                pass
+        except RuntimeError:
+            self.close()  # it would not stop: the client starts a fresh server for the next step
 
     def close(self) -> None:
         if self.proc.poll() is not None:
@@ -184,27 +207,58 @@ class CodexClient:
             self.rpc = self.connect()
         return self.rpc
 
-    def create(self, model: str | None, messages: list[dict], tools: list[dict], **_) -> SimpleNamespace:
+    def create(self, model: str | None, messages: list[dict], tools: list[dict] | None = None, stream: bool = False,
+               **_) -> Iterator[SimpleNamespace] | SimpleNamespace:
+        chunks = self._chunks(model or None, messages, tools or [])
+        if stream:
+            return chunks
+        content, calls, done = "", [], False
+        for chunk in chunks:
+            delta = chunk.choices[0].delta
+            content += delta.content or ""
+            calls += [SimpleNamespace(id=c.id, type="function", function=c.function) for c in delta.tool_calls or []]
+            done = done or chunk.done
+        message = SimpleNamespace(content=content, tool_calls=calls, done=done)
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    def _chunks(self, model: str | None, messages: list[dict], tools: list[dict]) -> Iterator[SimpleNamespace]:
+        """The reply as OpenAI-style stream chunks, each call sent as soon as its JSON object closes."""
         with self.lock:
             try:
-                return self._create(model or None, messages, tools)
+                rpc = self._server()
+                if self.thread is None or len(messages) < self.sent or model != self.model:  # new chat or new model
+                    self._start_thread(rpc, model, messages, tools)
+                new = [m for m in messages[self.sent:] if m.get("role") != "system"]
+                text = "\n".join(render_lines(new)) or "Continue."
+                parts: list[dict] = [{"type": "text", "text": text}]
+                image = _newest_image_url(new)
+                if image:
+                    parts.append({"type": "image", "url": image})
+                self.sent = len(messages) + 1  # the thread also holds the reply the agent appends next
+                reply = ReplyStream()
+                said, sent = False, 0
+                pieces = rpc.stream({"threadId": self.thread, "input": parts, "outputSchema": REPLY_SCHEMA,
+                                     "effort": "low"})
+                try:
+                    for piece in pieces:
+                        calls = reply.feed(piece)
+                        if reply.say and not said:
+                            said = True
+                            yield _chunk(content=reply.say)
+                        for call in calls:
+                            yield _chunk(call=tool_call(call), index=sent)
+                            sent += 1
+                finally:
+                    pieces.close()
+                final = parse_reply(reply.text)  # also reads a reply the stream could not, such as one in prose
+                if final.content and not said:
+                    yield _chunk(content=final.content)
+                for index, call in enumerate(final.tool_calls[sent:], start=sent):
+                    yield _chunk(call=call, index=index)
+                yield _chunk(done=getattr(final, "done", False))
             except RuntimeError:
                 self.close()  # start clean on the next step
                 raise
-
-    def _create(self, model: str | None, messages: list[dict], tools: list[dict]) -> SimpleNamespace:
-        rpc = self._server()
-        if self.thread is None or len(messages) < self.sent or model != self.model:  # new chat or new model
-            self._start_thread(rpc, model, messages, tools)
-        new = [m for m in messages[self.sent:] if m.get("role") != "system"]
-        text = "\n".join(render_lines(new)) or "Continue."
-        parts: list[dict] = [{"type": "text", "text": text}]
-        image = _newest_image_url(new)
-        if image:
-            parts.append({"type": "image", "url": image})
-        reply = rpc.turn({"threadId": self.thread, "input": parts, "outputSchema": REPLY_SCHEMA, "effort": "low"})
-        self.sent = len(messages) + 1  # the thread also holds the reply the agent appends next
-        return SimpleNamespace(choices=[SimpleNamespace(message=parse_reply(reply))])
 
     def _start_thread(self, rpc: Rpc, model: str | None, messages: list[dict], tools: list[dict]) -> None:
         system = next((m.get("content") or "" for m in messages if m.get("role") == "system"), "")
@@ -219,6 +273,15 @@ class CodexClient:
         if self.rpc is not None:
             self.rpc.close()
         self.rpc, self.thread, self.sent = None, None, 0
+
+
+def _chunk(content: str | None = None, call: SimpleNamespace | None = None, index: int = 0,
+           done: bool = False) -> SimpleNamespace:
+    calls = None
+    if call is not None:  # complete already: the agent can run it without waiting for the next one to start
+        calls = [SimpleNamespace(index=index, id=call.id, function=call.function, complete=True)]
+    return SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=content, tool_calls=calls))],
+                           done=done)
 
 
 def _newest_image_url(messages: list[dict]) -> str | None:

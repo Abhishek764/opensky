@@ -54,8 +54,9 @@ class Stopped(Exception):
 class Turn:
     """One model reply. Iterating it yields each tool call as soon as it is complete.
 
-    A streamed reply arrives in pieces: a call is complete once the next one starts, or the
-    stream ends. A client that answers in one piece (the CLI bridges) yields all its calls at once.
+    A streamed reply arrives in pieces: a call is complete once the next one starts, the stream
+    ends, or its piece says so (the Codex client sends each call whole). A client that answers in
+    one piece (the CLI bridges) yields all its calls at once.
     """
 
     def __init__(self, response) -> None:
@@ -74,6 +75,7 @@ class Turn:
             return
         parts: dict[int, dict] = {}
         for chunk in self.response:
+            self.done = self.done or getattr(chunk, "done", False) is True
             if not chunk.choices:
                 continue
             delta = chunk.choices[0].delta
@@ -88,6 +90,8 @@ class Turn:
                 if piece.function is not None:
                     part["name"] = part["name"] or piece.function.name or ""
                     part["arguments"] += piece.function.arguments or ""
+                if getattr(piece, "complete", False) is True:
+                    yield from self._complete(parts)
         yield from self._complete(parts)
 
     def close(self) -> None:

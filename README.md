@@ -215,7 +215,8 @@ and results are sent. Measured on one task: 11 s a step with a fresh `codex exec
 each time, 2 to 6 s a step on the warm server after a first step of about 10 s.
 The server starts without your Codex MCP servers, plugins and skill list, which
 halves the prompt Codex sends at the start of each conversation (9,800 tokens
-against 18,800).
+against 18,800). Each action runs as soon as the model has written it, about
+0.6 s before the reply ends.
 OpenCode and the Gemini CLI still start once per step, so they take longer. For
 the fastest steps use an API key with a fast vision model (Gemini Flash, Groq).
 

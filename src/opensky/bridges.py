@@ -195,14 +195,70 @@ def parse_reply(text: str) -> SimpleNamespace:
     data = _first_json_object(text)
     if data is None:
         return SimpleNamespace(content=text.strip(), tool_calls=[])
-    calls = []
-    for c in data.get("calls") or []:
-        args = c.get("arguments_json", c.get("arguments", {}))
-        if not isinstance(args, str):
-            args = json.dumps(args)
-        calls.append(SimpleNamespace(id=f"call_{uuid.uuid4().hex[:12]}", type="function",
-                                     function=SimpleNamespace(name=c.get("name", ""), arguments=args)))
+    calls = [tool_call(c) for c in data.get("calls") or [] if isinstance(c, dict)]
     return SimpleNamespace(content=str(data.get("say") or ""), tool_calls=calls, done=data.get("done") is True)
+
+
+def tool_call(c: dict) -> SimpleNamespace:
+    """One entry of the reply's "calls" as an OpenAI-style tool call."""
+    args = c.get("arguments_json", c.get("arguments", {}))
+    if not isinstance(args, str):
+        args = json.dumps(args)
+    return SimpleNamespace(id=f"call_{uuid.uuid4().hex[:12]}", type="function",
+                           function=SimpleNamespace(name=c.get("name", ""), arguments=args))
+
+
+_KEY = re.compile(r'"((?:[^"\\]|\\.)*)"\s*:\s*')
+_GAP = re.compile(r"[\s,]*")
+
+
+class ReplyStream:
+    """Reads the JSON reply while the model is still writing it. `feed` returns the entries of "calls" whose
+    objects have closed, so the first action can run while the rest is written; `say` fills in once complete."""
+
+    def __init__(self) -> None:
+        self.text = ""
+        self.say: str | None = None
+        self.calls: list[dict] = []
+        self._pos: int | None = None  # how far the reply has been read, once its opening brace is seen
+        self._in_calls = False
+
+    def feed(self, delta: str) -> list[dict]:
+        self.text += delta
+        found: list[dict] = []
+        decode = json.JSONDecoder().raw_decode
+        while True:
+            if self._pos is None:
+                start = self.text.find("{")
+                if start == -1:
+                    return found
+                self._pos = start + 1
+            at = _GAP.match(self.text, self._pos).end()
+            if at >= len(self.text) or (not self._in_calls and self.text[at] == "}"):
+                return found
+            if self._in_calls and self.text[at] == "]":
+                self._in_calls, self._pos = False, at + 1
+                continue
+            if self._in_calls:
+                value_at = at
+            else:
+                key = _KEY.match(self.text, at)
+                if key is None or key.end() >= len(self.text):
+                    return found  # the key, or its value, is still being written
+                if key.group(1) == "calls" and self.text[key.end()] == "[":
+                    self._in_calls, self._pos = True, key.end() + 1
+                    continue
+                value_at = key.end()
+            try:
+                value, end = decode(self.text, value_at)
+            except json.JSONDecodeError:
+                return found
+            if self._in_calls and isinstance(value, dict):
+                self.calls.append(value)
+                found.append(value)
+            elif not self._in_calls and key.group(1) == "say" and isinstance(value, str):
+                self.say = value
+            self._pos = end
 
 
 def _first_json_object(text: str) -> dict | None:

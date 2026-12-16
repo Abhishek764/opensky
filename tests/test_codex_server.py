@@ -4,7 +4,10 @@ import pytest
 
 from conftest import FakeExecutor, make_shot
 from opensky.agent import Agent
-from opensky.codex_server import CodexClient, lean_flags
+import queue
+import threading
+
+from opensky.codex_server import AppServer, CodexClient, lean_flags
 from opensky.tools import ToolBox
 
 
@@ -22,12 +25,13 @@ class FakeServer:
         self.threads.append(params)
         return {"thread": {"id": f"t{len(self.threads)}"}}
 
-    def turn(self, params):
+    def stream(self, params):
         self.turns.append(params)
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
-        return reply
+        for i in range(0, len(reply), 7):  # in pieces, the way the model writes it
+            yield reply[i:i + 7]
 
     def close(self):
         self.closed = True
@@ -117,6 +121,87 @@ def test_a_new_chat_gets_its_conversation_before_its_first_task():
     assert [t["threadId"] for t in server.turns] == ["t1", "t2"]
     agent.client.warm(agent.model, agent.messages, agent.toolbox.schemas())
     assert len(server.threads) == 2  # warming mid-chat keeps the conversation
+
+
+class WatchedServer(FakeServer):
+    """Notes what the executor had done each time the reply goes on."""
+
+    def __init__(self, replies, executor_calls):
+        super().__init__(replies)
+        self.seen = executor_calls
+        self.done_when_piece = []
+
+    def stream(self, params):
+        for piece in super().stream(params):
+            self.done_when_piece.append(len(self.seen))
+            yield piece
+
+
+def test_each_action_runs_while_the_model_is_still_writing_the_rest():
+    reply = json.dumps({"say": "", "calls": [
+        {"name": "click", "arguments_json": json.dumps({"x": 10, "y": 20})},
+        {"name": "type_text", "arguments_json": json.dumps({"text": "a long sentence for the model to write out"})},
+    ], "done": True})
+    executor = FakeExecutor()
+    server = WatchedServer([reply], executor.calls)
+    client = CodexClient(connect=lambda: server)
+    agent = Agent(client, "", ToolBox(executor, capture=make_shot, sleep=lambda s: None), settle_seconds=0)
+    assert agent.run("click then type") == "Done."
+    assert [c[0] for c in executor.calls][:2] == ["click", "type"]
+    clicked_at = server.done_when_piece.index(1)  # the first piece that came after the click had run
+    assert clicked_at < len(server.done_when_piece) - 3  # with the typing still being written
+    assert len(server.turns) == 1  # "done" ended the task with no checking turn
+
+
+def test_a_reply_that_is_not_bare_json_still_works():
+    fenced = "```json\n" + json.dumps({"say": "Hi there.", "calls": [], "done": False}) + "\n```"
+    agent, _ = make([FakeServer([fenced])])
+    assert agent.run("hi") == "Hi there."
+
+
+def test_a_plain_request_gets_the_whole_reply():
+    server = FakeServer([click(1, 2)])
+    client = CodexClient(connect=lambda: server)
+    reply = client.chat.completions.create(model=None, messages=[{"role": "user", "content": "ping"}])
+    call = reply.choices[0].message.tool_calls[0]
+    assert call.function.name == "click" and json.loads(call.function.arguments) == {"x": 1, "y": 2}
+
+
+def bare_server(messages):
+    """An AppServer with no process behind it: `messages` are what codex would print."""
+    server = AppServer.__new__(AppServer)
+    server.inbox, server.next_id, server.lock, server.sent = queue.Queue(), 0, threading.Lock(), []
+    server._send = server.sent.append
+    for m in messages:
+        server.inbox.put(m)
+    return server
+
+
+def test_stopping_mid_reply_interrupts_the_turn_and_waits_for_it_to_end():
+    server = bare_server([
+        {"id": 1, "result": {"turn": {"id": "turn-1"}}},
+        {"method": "item/agentMessage/delta", "params": {"delta": '{"say":'}},
+        {"method": "item/agentMessage/delta", "params": {"delta": '"hi"'}},
+        {"id": 2, "result": {}},
+        {"method": "turn/completed", "params": {"turn": {"status": "interrupted"}}},
+    ])
+    pieces = server.stream({"threadId": "t1", "input": []})
+    assert next(pieces) == '{"say":'
+    pieces.close()
+    assert [m.get("method") for m in server.sent] == ["turn/start", "turn/interrupt"]
+    assert server.sent[1]["params"] == {"threadId": "t1", "turnId": "turn-1"}
+    assert server.inbox.empty()  # read up to the end of the turn: the next one starts clean
+
+
+def test_a_reply_missing_from_the_deltas_comes_from_the_finished_message():
+    server = bare_server([
+        {"id": 1, "result": {"turn": {"id": "turn-1"}}},
+        {"method": "item/agentMessage/delta", "params": {"delta": '{"say":"h'}},
+        {"method": "item/completed", "params": {"item": {"type": "agentMessage", "text": '{"say":"hi"}'}}},
+        {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
+    ])
+    assert "".join(server.stream({"threadId": "t1", "input": []})) == '{"say":"hi"}'
+    assert [m.get("method") for m in server.sent] == ["turn/start"]
 
 FEATURES = """apps                       stable             true
 plugins                    stable             true
