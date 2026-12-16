@@ -1,3 +1,3 @@
 """OpenSky: an open-source desktop agent that sees your screen and acts in your apps."""
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"

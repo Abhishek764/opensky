@@ -1,44 +1,44 @@
 {
   "bar-ask": {
-    "width": 680,
-    "height": 84
+    "width": 692,
+    "height": 66
   },
   "bar-running": {
-    "width": 680,
-    "height": 84
+    "width": 496,
+    "height": 48
   },
   "bar-review": {
-    "width": 680,
-    "height": 144
+    "width": 692,
+    "height": 254
   },
   "bar-done": {
-    "width": 680,
-    "height": 128
+    "width": 692,
+    "height": 201
   },
   "bar-sorted": {
-    "width": 680,
-    "height": 128
+    "width": 692,
+    "height": 201
   },
   "settings": {
-    "width": 520,
-    "height": 290,
+    "width": 760,
+    "height": 560,
     "key": {
-      "x": 87,
-      "y": 107,
-      "w": 422,
-      "h": 26
+      "x": 292,
+      "y": 240,
+      "w": 421,
+      "h": 42
     },
     "save": {
-      "x": 341,
-      "y": 253,
-      "w": 81,
-      "h": 26
+      "x": 659,
+      "y": 506,
+      "w": 73,
+      "h": 40
     },
     "fetch": {
-      "x": 422,
-      "y": 43,
-      "w": 87,
-      "h": 26
+      "x": 598,
+      "y": 348,
+      "w": 115,
+      "h": 38
     }
   }
 }

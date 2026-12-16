@@ -1,6 +1,10 @@
-from conftest import make_shot
+from PIL import Image
 
-from opensky.tools import SCHEMAS, ToolBox
+from conftest import FakeTime, make_shot
+
+from opensky.elements import Element, Stale
+from opensky.screen import Screenshot
+from opensky.tools import APP_START, NO_CHANGE, QUIET, SCHEMAS, ToolBox
 
 
 def box(executor, overlay=None):
@@ -67,3 +71,114 @@ def test_style_captions(executor):
     b = ToolBox(executor, capture=make_shot, overlay=Ov(), sleep=lambda s: None)
     assert not b.call("style_captions", {"background": "yellow", "color": "black"}).acted
     assert calls == [("yellow", "black")]
+
+
+def _screens(time, frames):
+    """A capture that plays `frames`, a list of (from this time on, colour), against the fake clock."""
+    def capture():
+        colour = [c for t, c in frames if time.now >= t][-1]
+        return Screenshot(Image.new("RGB", (100, 50), colour), 1.0, 0, 0)
+    return capture
+
+
+def test_settle_looks_soon_after_a_small_change(executor):
+    time = FakeTime()
+    b = ToolBox(executor, capture=_screens(time, [(0, "white")]), sleep=time.sleep, clock=time.clock)
+    b.look()
+    b.settle(1.5)
+    assert NO_CHANGE <= time.now < NO_CHANGE + 0.1
+
+
+def test_settle_waits_for_a_big_change_to_finish(executor):
+    time = FakeTime()
+    frames = [(0, "white"), (0.1, "grey"), (0.2, "black"), (0.3, "blue")]  # a menu animating open
+    b = ToolBox(executor, capture=_screens(time, frames), sleep=time.sleep, clock=time.clock)
+    b.look()
+    shot = b.settle(1.5)
+    assert shot.image.getpixel((0, 0)) == (0, 0, 255)  # the finished screen, not a frame mid-way
+    assert 0.3 + QUIET <= time.now < 0.3 + QUIET + 0.1
+
+
+def test_settle_gives_up_on_a_screen_that_never_stops(executor):
+    time = FakeTime()
+    frames = [(i / 10, "white" if i % 2 else "black") for i in range(100)]  # a video
+    b = ToolBox(executor, capture=_screens(time, frames), sleep=time.sleep, clock=time.clock)
+    b.look()
+    b.settle(1.5)
+    assert 1.5 <= time.now < 1.6
+
+
+def test_open_waits_for_the_app_to_appear(executor):
+    time = FakeTime()
+    frames = [(0, "white"), (1.2, "black")]  # the window shows 1.2 s after launch
+    b = ToolBox(executor, capture=_screens(time, frames), sleep=time.sleep, clock=time.clock)
+    b.look()
+    assert b.call("open", {"target": "notepad"}).slow
+    shot = b.settle(4.0, APP_START)
+    assert shot.image.getpixel((0, 0)) == (0, 0, 0)
+
+
+class FakeReader:
+    """Lists `listed`; `pressed` records presses; `how` is what a press uses (None: no pattern)."""
+
+    def __init__(self, listed, how="invoke", stale=False):
+        self.listed, self.how, self.stale, self.pressed = listed, how, stale, []
+
+    def read(self, screen):
+        return list(self.listed)
+
+    def check(self, el):
+        if self.stale:
+            raise Stale()
+
+    def press(self, el):
+        self.pressed.append(el.name)
+        return self.how
+
+
+SEND = Element("button", "Send", True, (800, 600, 840, 640))
+
+
+def test_press_uses_the_control_itself(executor):
+    reader = FakeReader([SEND])
+    b = ToolBox(executor, capture=make_shot, sleep=lambda s: None, reader=reader)
+    assert b.observe(b.look()) == '#1 button "Send" @410,310'
+    result = b.call("press", {"element": 1})
+    assert reader.pressed == ["Send"] and executor.calls == []  # no mouse needed
+    assert result.acted and "Send" in result.text
+
+
+def test_press_clicks_a_control_without_a_pattern(executor):
+    b = ToolBox(executor, capture=make_shot, sleep=lambda s: None, reader=FakeReader([SEND], how=None))
+    b.observe(b.look())
+    b.call("press", {"element": 1})
+    assert executor.calls == [("click", 820, 620, "left", 1)]
+
+
+def test_press_refuses_a_control_that_changed_or_was_never_listed(executor):
+    b = ToolBox(executor, capture=make_shot, sleep=lambda s: None, reader=FakeReader([SEND], stale=True))
+    b.observe(b.look())
+    changed = b.call("press", {"element": 1})
+    assert not changed.ok and changed.acted  # looks again, for the new list
+    assert not b.call("press", {"element": 7}).ok
+    assert executor.calls == []
+
+
+def test_without_a_reader_there_is_no_press_tool(executor):
+    b = ToolBox(executor, capture=make_shot, sleep=lambda s: None)
+    assert "press" not in {s["function"]["name"] for s in b.schemas()}
+    assert b.observe(b.look()) == ""
+
+
+def test_type_into_a_listed_field_focuses_it_first(executor):
+    order = []
+
+    class Reader(FakeReader):
+        def focus(self, el):
+            order.append(("focus", el.name))
+
+    executor.type_text = lambda text: order.append(("type", text))
+    b = ToolBox(executor, capture=make_shot, sleep=lambda s: None, reader=Reader([Element("field", "To", True, (0, 0, 90, 20))]))
+    b.observe(b.look())
+    b.call("type_text", {"element": 1, "text": "sam@example.com"})
+    assert order == [("focus", "To"), ("type", "sam@example.com")]

@@ -3,7 +3,9 @@
 Older computer-use agents spend a whole model round trip asking for a
 screenshot after every action. OpenSky instead attaches a fresh screenshot
 automatically once a batch of actions settles, and lets the model chain several
-actions per turn. That halves the round trips for most tasks.
+actions per turn. That halves the round trips for most tasks. The reply is
+streamed, and each action runs as soon as the model has finished writing it,
+while it is still writing the next.
 """
 
 from __future__ import annotations
@@ -12,10 +14,12 @@ import json
 import queue
 import threading
 import time
-from typing import Callable
+from types import SimpleNamespace
+from typing import Callable, Iterator
 
+from opensky import elements as uia
 from opensky import safety
-from opensky.tools import ToolBox, ToolResult
+from opensky.tools import APP_START, ToolBox, ToolResult
 
 SYSTEM_PROMPT = """You are OpenSky, an assistant that operates the user's computer for them.
 You see the screen as screenshots with a faint labelled grid every 100 pixels.
@@ -24,6 +28,9 @@ All coordinates you give are pixels in the most recent screenshot.
 How to work:
 - Act quickly. When you are confident, call several tools in one turn (e.g. click a field, type, press enter).
 - After your actions settle you automatically get a new screenshot. Check it before going on.
+- Each screenshot may come with a numbered list of the controls on it. To press a button, link, tab, menu item,
+  checkbox or row from the newest list, use `press` with its number: it is faster and exact. Give `type_text`
+  the number of a listed field to type into it. Click pixels only for what the list does not have.
 - Click the centre of targets. Use keyboard shortcuts when they are faster and reliable.
 - If the user asks where something is or how to do something, use `point` and `annotate` to show them instead of doing it.
 - Use `say` for a short on-screen update when it helps the user follow along.
@@ -33,6 +40,7 @@ How to work:
 - The user may talk to you while you work. Their newest words override the plan; follow them at once.
 - When the task is done, or you need the user, stop calling tools and reply in one or two short sentences."""
 
+CONTROLS = "Controls on screen (number, kind, name, centre):"
 TOOK_OVER = "Not run: the user took over the mouse and keyboard."
 
 Confirm = Callable[[str], bool]
@@ -41,6 +49,62 @@ OnEvent = Callable[[str, str], None]
 
 class Stopped(Exception):
     pass
+
+
+class Turn:
+    """One model reply. Iterating it yields each tool call as soon as it is complete.
+
+    A streamed reply arrives in pieces: a call is complete once the next one starts, the stream
+    ends, or its piece says so (the Codex client sends each call whole). A client that answers in
+    one piece (the CLI bridges) yields all its calls at once.
+    """
+
+    def __init__(self, response) -> None:
+        self.response = response
+        self.content = ""
+        self.calls: list[SimpleNamespace] = []  # the calls yielded so far
+        self.done = False  # the model said its calls finish the task (CLI bridges)
+
+    def __iter__(self) -> Iterator[SimpleNamespace]:
+        if hasattr(self.response, "choices"):
+            msg = self.response.choices[0].message
+            self.content, self.done = msg.content or "", getattr(msg, "done", False) is True
+            for call in msg.tool_calls or []:
+                self.calls.append(call)
+                yield call
+            return
+        parts: dict[int, dict] = {}
+        for chunk in self.response:
+            self.done = self.done or getattr(chunk, "done", False) is True
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta
+            self.content += getattr(delta, "content", None) or ""
+            for piece in getattr(delta, "tool_calls", None) or []:
+                index = piece.index if piece.index is not None else len(parts)  # some servers leave it out
+                if index not in parts:
+                    yield from self._complete(parts)  # a new call starts: the one before is finished
+                    parts[index] = {"id": "", "name": "", "arguments": ""}
+                part = parts[index]
+                part["id"] = part["id"] or piece.id or ""
+                if piece.function is not None:
+                    part["name"] = part["name"] or piece.function.name or ""
+                    part["arguments"] += piece.function.arguments or ""
+                if getattr(piece, "complete", False) is True:
+                    yield from self._complete(parts)
+        yield from self._complete(parts)
+
+    def close(self) -> None:
+        """Hang up on a reply still streaming, e.g. when the user stops the task."""
+        getattr(self.response, "close", lambda: None)()
+
+    def _complete(self, parts: dict[int, dict]) -> Iterator[SimpleNamespace]:
+        for index in sorted(parts)[len(self.calls):]:
+            part = parts[index]
+            call = SimpleNamespace(id=part["id"] or f"call_{index}", type="function",
+                                   function=SimpleNamespace(name=part["name"], arguments=part["arguments"]))
+            self.calls.append(call)
+            yield call
 
 
 class Agent:
@@ -52,7 +116,7 @@ class Agent:
         *,
         max_steps: int = 30,
         keep_screenshots: int = 2,
-        settle_seconds: float = 0.35,
+        settle_seconds: float = 1.5,
         confirm: Confirm | None = None,
         confirm_all: bool = False,
         on_event: OnEvent | None = None,
@@ -104,13 +168,16 @@ class Agent:
     # -- messages -----------------------------------------------------------
 
     def _image_message(self, caption: str, shot) -> dict:
-        return {
-            "role": "user",
-            "content": [
-                {"type": "text", "text": f"{caption} ({shot.width}x{shot.height})"},
-                {"type": "image_url", "image_url": {"url": shot.data_url()}},
-            ],
-        }
+        return {"role": "user", "content": [{"type": "text", "text": f"{caption} ({shot.width}x{shot.height})"},
+                                            *self._screen(shot)]}
+
+    def _screen(self, shot) -> list[dict]:
+        """A screenshot as message parts: the image, and the list of controls on it when there is one."""
+        parts = [{"type": "image_url", "image_url": {"url": shot.data_url()}}]
+        listed = self.toolbox.observe(shot)
+        if listed:
+            parts.append({"type": "text", "text": f"{CONTROLS}\n{listed}"})
+        return parts
 
     def _prune_images(self) -> None:
         """Keep only the newest screenshots; older ones cost tokens and add nothing."""
@@ -123,10 +190,9 @@ class Agent:
             if not images:
                 continue
             seen += 1
-            if seen > self.keep_screenshots:
-                msg["content"] = [p for p in content if p.get("type") != "image_url"] + [
-                    {"type": "text", "text": "[older screenshot removed]"}
-                ]
+            if seen > self.keep_screenshots:  # its list of controls goes too: the numbers are out of date
+                kept = [p for p in content if p.get("type") != "image_url" and not p.get("text", "").startswith(CONTROLS)]
+                msg["content"] = kept + [{"type": "text", "text": "[older screenshot removed]"}]
 
     # -- loop ---------------------------------------------------------------
 
@@ -144,8 +210,8 @@ class Agent:
         content: list[dict] = [{"type": "text", "text": "".join(parts)}]
         if look:
             shot = self.toolbox.look()
-            content.append({"type": "image_url", "image_url": {"url": shot.data_url()}})
             content[0]["text"] += f"\n[Screenshot attached, {shot.width}x{shot.height}]"
+            content.extend(self._screen(shot))
         self.messages.append({"role": "user", "content": content})
 
         try:
@@ -162,56 +228,50 @@ class Agent:
             self._catch_up()
             self._prune_images()
             self.on_event("status", "Thinking…")
-            resp = self.client.chat.completions.create(
+            turn = Turn(self.client.chat.completions.create(
                 model=self.model,
                 messages=self.messages,
                 tools=self.toolbox.schemas(),
-            )
+                stream=True,
+            ))
+            acted, slow, all_ok, told = False, False, True, False
+            shots, replies = [], []
+            try:
+                for call in turn:  # each call runs as soon as the model has finished writing it
+                    self._check_stop()
+                    if turn.content and not told:
+                        self.on_event("assistant", turn.content)
+                        told = True
+                    if self._held():  # the rest of the batch was planned on a screen the user is changing
+                        replies.append((call.id, TOOK_OVER))
+                        all_ok = False
+                        continue
+                    result = self._run_call(call)
+                    acted = acted or result.acted
+                    slow = slow or result.slow
+                    all_ok = all_ok and result.ok
+                    if result.screenshot is not None:
+                        shots.append(result.screenshot)
+                    replies.append((call.id, result.text))
+            finally:  # the calls that ran are on record even when the user stops the task part-way
+                turn.close()
+                self._record(turn, replies)
             self._check_stop()
-            msg = resp.choices[0].message
-            calls = list(msg.tool_calls or [])
-            entry: dict = {"role": "assistant", "content": msg.content or ("" if not calls else None)}
-            if calls:
-                entry["tool_calls"] = [
-                    {
-                        "id": c.id,
-                        "type": "function",
-                        "function": {"name": c.function.name, "arguments": c.function.arguments or "{}"},
-                    }
-                    for c in calls
-                ]
-            self.messages.append(entry)
 
-            if msg.content and calls:
-                self.on_event("assistant", msg.content)
-            if not calls:
-                answer = (msg.content or "").strip() or "Done."
+            if not turn.calls:
+                answer = turn.content.strip() or "Done."
                 self.on_event("answer", answer)
                 return answer
-
-            acted, all_ok = False, True
-            shots = []
-            for call in calls:
-                self._check_stop()
-                if self._held():  # the rest of the batch was planned on a screen the user is changing
-                    self._tool_reply(call.id, TOOK_OVER)
-                    all_ok = False
-                    continue
-                result = self._run_call(call)
-                acted = acted or result.acted
-                all_ok = all_ok and result.ok
-                if result.screenshot is not None:
-                    shots.append(result.screenshot)
-                self._tool_reply(call.id, result.text)
-
-            if getattr(msg, "done", False) and all_ok:  # the model said these calls finish it: no checking turn
-                answer = (msg.content or "").strip() or "Done."
+            if turn.done and all_ok:  # the model said these calls finish it: no checking turn
+                answer = turn.content.strip() or "Done."
                 self.on_event("answer", answer)
                 return answer
             if acted and not self._held():
-                self.toolbox.sleep(self.settle_seconds)
+                if slow:
+                    shots.append(self.toolbox.settle(max(self.settle_seconds, APP_START + 1), APP_START))
+                else:
+                    shots.append(self.toolbox.settle(self.settle_seconds))
                 self._check_stop()
-                shots.append(self.toolbox.look())
             if not self._held():
                 for shot in shots[-1:]:
                     self.messages.append(self._image_message("Screen now", shot))
@@ -240,8 +300,7 @@ class Agent:
             lines.append("[While you were working, the user said: " + " / ".join(notes) + "]")
         content: list[dict] = [{"type": "text", "text": "\n".join(lines)}]
         if paused:
-            shot = self.toolbox.look()
-            content.append({"type": "image_url", "image_url": {"url": shot.data_url()}})
+            content.extend(self._screen(self.toolbox.look()))
         self.messages.append({"role": "user", "content": content})
 
     def _answer_dangling_calls(self) -> None:
@@ -253,6 +312,17 @@ class Agent:
                     if c["id"] not in answered:
                         self._tool_reply(c["id"], "Not run: the user stopped the task.")
                 break
+
+    def _record(self, turn: "Turn", replies: list[tuple[str, str]]) -> None:
+        entry: dict = {"role": "assistant", "content": turn.content or ("" if not turn.calls else None)}
+        if turn.calls:
+            entry["tool_calls"] = [
+                {"id": c.id, "type": "function", "function": {"name": c.function.name, "arguments": c.function.arguments or "{}"}}
+                for c in turn.calls
+            ]
+        self.messages.append(entry)
+        for call_id, text in replies:
+            self._tool_reply(call_id, text)
 
     def _tool_reply(self, call_id: str, text: str) -> None:
         self.messages.append({"role": "tool", "tool_call_id": call_id, "content": text})
@@ -266,9 +336,12 @@ class Agent:
         except (json.JSONDecodeError, ValueError) as e:
             return ToolResult(f"Error: bad arguments ({e}).", ok=False)
 
-        desc = safety.describe(name, args)
+        el = self.toolbox.element(args)
+        control = uia.describe(el) if el is not None else None
+        desc = safety.describe(name, args, control)
         self.on_event("tool", desc)
-        if safety.needs_review(name, args, self.confirm_all):
+        if safety.needs_review(name, args, self.confirm_all, control):
+            self.toolbox.show_target(args)
             if self.confirm is None or not self.confirm(desc):
                 self.on_event("status", "Declined")
                 return ToolResult("The user declined this action. Ask what they want instead, or try another way.", ok=False)
