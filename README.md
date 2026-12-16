@@ -49,10 +49,11 @@ through Ollama or LM Studio.
 | --- | --- |
 | **Act in any app** | Clicks, double-clicks, drags, scrolls, types and presses shortcuts in whatever is on screen. |
 | **Type or talk** | A floating command bar for text, and push-to-talk voice input. |
+| **Knows the controls** | On Windows it reads the buttons, fields, links, tabs and menu items of the app in front through UI Automation and sends the model a numbered list with each screenshot. The model presses a control by its number instead of guessing pixels: 9 ms a press against 365 ms for a mouse click (measured), and no near misses. Password fields are never read, and only the app in front is. |
 | **Show, don't just tell** | Ask "where's the mute button?" and it points at it. It can circle, box, arrow and label things on a transparent overlay, and show short on-screen captions. |
 | **Knows your context** | Picks up the active window and any text you had selected when you summoned it. |
 | **You stay in charge** | Press `Esc` twice, hit **Stop**, or press the shortcut again to stop. Use your mouse or keyboard and it pauses, then carries on once you stop. Talk or type while it works to change what it does. |
-| **Reviews risky steps** | Sending, posting, paying, deleting and similar actions wait for your **Allow**, with a pointer on the spot a click would land while you decide. |
+| **Reviews risky steps** | Sending, posting, paying, deleting and similar actions wait for your **Allow**, with a pointer on the spot a click would land while you decide. Pressing a control named Send, Delete, Pay, Submit and the like always asks, even when the model did not flag it. |
 | **Fast loop** | Chains several actions per turn and gets a fresh screenshot automatically after each batch, so it never wastes a round trip asking to look. With an API key the reply streams in and each action runs as soon as the model has written it, while it writes the next. Screenshots go as JPEG: ready in 70 ms and about 140 KB on a 1080p screen, against 210 ms and 450 KB as PNG (measured). After acting it looks once the screen stops changing, so a menu or a new page is shown finished, not half drawn, and a launched app is seen as soon as its window settles: 0.66 s after the launch instead of a fixed 1.46 s (measured, Notepad). |
 | **Private by default** | Screenshots go only to the model provider you configure, or nowhere at all with a local model. Nothing is stored. |
 
