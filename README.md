@@ -147,8 +147,9 @@ with **Start with Windows** in the tray menu.
 Everyday commands skip the model and happen at once: "make it bigger", "zoom
 out", "scroll down", "go back", "new tab", "close the tab", "copy", "paste",
 "undo", "save", "press enter", "volume up", "show the desktop", "minimize",
-"find on this page", and "write ..." or "type ..." to type words where the
-cursor is ("write who are you"). Within 15 seconds of a scroll, zoom, volume or
+"find", "search this page", "print" (opens the print dialog), "full screen",
+"address bar", "bold", "italic", "underline", and "write ..." or "type ..." to
+type words where the cursor is ("write who are you"). Within 15 seconds of a scroll, zoom, volume or
 tab command, "again", "more" or "keep going" repeats it and "a little more"
 scrolls half as far. On Windows, a request that names one control on screen, such as
 "click Save", "open the File menu" or "go to the Inbox tab", presses that

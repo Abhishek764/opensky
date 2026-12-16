@@ -17,6 +17,16 @@ from opensky.commands import Recall, parse
     ("Volume up.", [("press", ["volumeup"])] * 5),
     ("Show the desktop.", [("press", ["win", "d"])]),
     ("find on this page", [("press", ["ctrl", "f"])]),
+    ("Find.", [("press", ["ctrl", "f"])]),
+    ("Search this page.", [("press", ["ctrl", "f"])]),
+    ("Print, please.", [("press", ["ctrl", "p"])]),
+    ("Full screen.", [("press", ["f11"])]),
+    ("Toggle fullscreen.", [("press", ["f11"])]),
+    ("Address bar.", [("press", ["ctrl", "l"])]),
+    ("Go to the address bar.", [("press", ["ctrl", "l"])]),
+    ("Bold.", [("press", ["ctrl", "b"])]),
+    ("Italic.", [("press", ["ctrl", "i"])]),
+    ("Underline.", [("press", ["ctrl", "u"])]),
 ])
 def test_everyday_commands_need_no_model(said, steps):
     command = parse(said)
@@ -37,6 +47,12 @@ def test_write_and_type_put_the_words_where_the_cursor_is(said, typed):
     "write me a poem",
     "make the title bigger in my slides",
     "open chrome and search for cats",
+    "find me a flight to Paris",
+    "search this page for the invoice",
+    "print the second page",
+    "full screen the video on the second monitor",
+    "go to the address bar and type example.com",
+    "bold the heading",
     "what's on my screen",
     "",
 ])
