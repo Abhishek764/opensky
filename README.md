@@ -192,6 +192,15 @@ API, so any model with **vision and tool calling** works.
 | Mistral | `mistral` | `MISTRAL_API_KEY` | default `mistral-medium-latest` |
 | Together AI | `together` | `TOGETHER_API_KEY` | open-weight vision models |
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | hundreds of models behind one key |
+| Perplexity | `perplexity` | `PERPLEXITY_API_KEY` | default `sonar-pro` |
+| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | default `deepseek-chat` |
+| Cerebras | `cerebras` | `CEREBRAS_API_KEY` | default `llama-3.3-70b` |
+| Fireworks AI | `fireworks` | `FIREWORKS_API_KEY` | open-weight models |
+| DeepInfra | `deepinfra` | `DEEPINFRA_API_KEY` | open-weight models |
+| Hugging Face | `huggingface` | `HF_TOKEN` | router endpoints |
+| NVIDIA NIM | `nvidia` | `NVIDIA_API_KEY` | default `nvidia/llama-3.1-nemotron-70b-instruct` |
+| SambaNova | `sambanova` | `SAMBANOVA_API_KEY` | default `Meta-Llama-4-Maverick-17B-128E-Instruct` |
+| GitHub Models | `github` | `GITHUB_TOKEN` | default `openai/gpt-4.1` |
 | Ollama | `ollama` | none | local, e.g. `qwen2.5vl:7b` |
 | LM Studio | `lmstudio` | none | local |
 
@@ -226,9 +235,18 @@ to sign in with a claude.ai account. Use an Anthropic API key, or Claude
 models through OpenRouter. To try OpenSky for free, use a Google AI Studio
 key (Gemini has a free tier), a local model through Ollama, or the Gemini CLI.
 
-Any other OpenAI-compatible server: set `base_url` and `model` in the config.
+Any other OpenAI-compatible server works as a custom provider: give it a name,
+an endpoint and a model:
+
+```
+opensky init --provider acme --base-url https://api.acme.example/v1 --model acme-v1
+export OPENSKY_API_KEY=...
+```
+
 `OPENSKY_API_KEY`, `OPENSKY_PROVIDER`, `OPENSKY_MODEL` and `OPENSKY_BASE_URL`
-override the file.
+override the config file. A custom provider can also keep its key in your OS
+credential store (enter it in Settings and save). The Settings screen's
+**Fetch models** works for custom providers too, using the endpoint you configured.
 
 Voice runs on your PC when the `voice` extra is installed. The first start
 fetches the Parakeet model once in the background (about 670 MB, from one

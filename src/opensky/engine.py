@@ -43,12 +43,24 @@ KEY_HELP = {
     "groq": "console.groq.com/keys",
     "mistral": "console.mistral.ai/api-keys",
     "together": "api.together.ai/settings/api-keys",
+    "perplexity": "perplexity.ai/settings/api",
+    "deepseek": "platform.deepseek.com/api-keys",
+    "cerebras": "cerebras.ai",
+    "fireworks": "fireworks.ai/api-keys",
+    "deepinfra": "deepinfra.com/dashboard?tab=api-keys",
+    "huggingface": "huggingface.co/settings/tokens",
+    "nvidia": "build.nvidia.com",
+    "sambanova": "cloud.sambanova.ai",
+    "github": "github.com/settings/personal-access-tokens",
     "ollama": "No key: run `ollama serve`",
     "lmstudio": "No key: start the local server in LM Studio",
 }
 LABELS = {
     "openai": "OpenAI", "anthropic": "Anthropic (Claude)", "gemini": "Google Gemini", "xai": "xAI Grok",
     "groq": "Groq", "mistral": "Mistral", "together": "Together AI", "openrouter": "OpenRouter",
+    "perplexity": "Perplexity", "deepseek": "DeepSeek", "cerebras": "Cerebras",
+    "fireworks": "Fireworks AI", "deepinfra": "DeepInfra", "huggingface": "Hugging Face",
+    "nvidia": "NVIDIA NIM", "sambanova": "SambaNova", "github": "GitHub Models",
     "ollama": "Ollama (on this PC)", "lmstudio": "LM Studio (on this PC)",
 }
 def _base_url(value) -> str | None:
@@ -110,8 +122,12 @@ SETTABLE = ("provider", "model", "base_url", "mouse_speed", "confirm_all_actions
             "instructions")
 
 
-def providers() -> list[dict]:
-    """Every provider the settings screen offers, plans first."""
+def providers(cfg: Config | None = None) -> list[dict]:
+    """Every provider the settings screen offers, plans first.
+
+    A provider the user configured themselves (any name, its own endpoint and
+    model) is listed too, so Settings can select it.
+    """
     out = []
     for b in BACKENDS.values():
         out.append({"id": b.name, "label": b.label, "kind": "plan", "default_model": b.default_model or "",
@@ -121,6 +137,10 @@ def providers() -> list[dict]:
         out.append({"id": pid, "label": LABELS.get(pid, pid), "kind": kind, "default_model": model or "",
                     "base_url": base, "installed": True, "sign_in": "", "help": KEY_HELP.get(pid, ""),
                     "has_key": bool(secrets.get_key(pid))})
+    if cfg is not None and cfg.provider not in BACKENDS and cfg.provider not in PRESETS:
+        out.append({"id": cfg.provider, "label": cfg.provider, "kind": "api", "default_model": cfg.model or "",
+                    "base_url": cfg.base_url or "", "installed": True, "sign_in": "", "help": "",
+                    "has_key": bool(secrets.get_key(cfg.provider))})
     return out
 
 
@@ -195,13 +215,13 @@ class Engine:
                 "listening": self.recording}
 
     def get_settings(self, _msg: dict) -> dict:
-        return {"config": {k: getattr(self.cfg, k) for k in SETTABLE}, "hotkey": self.cfg.hotkey, "providers": providers(),
-                "ready": is_ready(self.cfg)}
+        return {"config": {k: getattr(self.cfg, k) for k in SETTABLE}, "hotkey": self.cfg.hotkey,
+                "providers": providers(self.cfg), "ready": is_ready(self.cfg)}
 
     def save_settings(self, msg: dict) -> dict:
         provider = msg.get("provider")
-        if provider not in PRESETS and provider not in BACKENDS:
-            raise ValueError(f"unknown provider {provider!r}")
+        if not provider or not isinstance(provider, str):
+            raise ValueError("provider is required")
         cfg = self.cfg
         changes = {  # every field is checked before any of them changes
             "provider": provider,
@@ -217,7 +237,7 @@ class Engine:
         for name, value in changes.items():
             setattr(cfg, name, value)
         key = (msg.get("api_key") or "").strip()
-        if key and provider in PRESETS:
+        if key and provider not in BACKENDS:
             secrets.set_key(provider, key)
         self.save(self.cfg)
         self.on_saved(self.cfg)
@@ -242,9 +262,13 @@ class Engine:
         from opensky.llm import list_models
 
         provider = msg.get("provider")
-        if provider in BACKENDS or provider not in PRESETS:
+        if provider in BACKENDS:
             return []
-        base = _base_url(msg.get("base_url")) or PRESETS[provider][0]
+        base = _base_url(msg.get("base_url")) or self.cfg.base_url or (
+            PRESETS[provider][0] if provider in PRESETS else ""
+        )
+        if not base:
+            return []
         key = (msg.get("api_key") or "").strip() or secrets.get_key(provider) or ""
         return list_models(base, key)
 
