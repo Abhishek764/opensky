@@ -70,8 +70,8 @@ run from source below for now.
 
 The installer is not code-signed yet, so Windows SmartScreen may say "Windows
 protected your PC" the first time: choose **More info**, then **Run anyway**.
-Microsoft Defender finds no threats in it. Each release lists the SHA-256 of the
-installer so you can check your download.
+Microsoft Defender finds no threats in it. Each release carries `SHA256SUMS.txt`
+with the SHA-256 of every file, so you can check your download.
 
 To build the installer yourself:
 
