@@ -151,6 +151,7 @@ async function main() {
     if (type === 'hello') return { listening: true, ready: true };
     if (type === 'settings.get') return settings;
     if (type === 'models.list') return [];
+    if (type === 'microphones.list') return ['USB headset', 'Laptop microphone'];
     return {};
   });
   const manifest = {};

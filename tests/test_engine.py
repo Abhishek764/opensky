@@ -503,3 +503,30 @@ def test_microphone_choice_is_saved_listed_and_reopens_the_mic():
     shell.send(type="settings.save", id=4, provider="openai")
     assert shell.reply_to(4)["ok"] is True
     assert shell.saved[-1].microphone == "USB headset"
+
+
+def test_changing_the_microphone_drops_a_pause_transcript_from_the_old_one():
+    shell = Shell()
+    recorder = with_voice(shell, "the old sentence")
+    shell.send(type="voice.start")
+    assert shell.next("recording")["on"] is True
+    shell.next("level")
+    recorder.on_pause(b"wav", recorder.version)  # speaker paused; early transcript ready
+    assert shell.engine.early is not None
+    shell.send(type="settings.save", id=1, provider="openai", microphone="USB headset")
+    assert shell.reply_to(1)["ok"] is True
+    # The restart must not let the next sentence submit the old transcript.
+    assert shell.engine.early is None
+
+
+def test_overlapping_listen_calls_open_the_microphone_once():
+    import threading
+
+    shell = Shell()
+    recorder = with_voice(shell, "say hello")
+    threads = [threading.Thread(target=shell.engine.listen) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert recorder.starts == 1

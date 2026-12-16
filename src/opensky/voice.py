@@ -76,13 +76,35 @@ class SilenceDetector:
 
 
 def input_devices() -> list[str]:
-    """Names of the microphones sounddevice can open, each once, in system order."""
+    """Names of the microphones sounddevice can open, each once, in system order.
+
+    The same microphone can appear once per host API (MME and WASAPI on
+    Windows, say) under one bare name, and sounddevice refuses a bare name
+    that matches several devices. Those entries are qualified with their
+    host API ("USB headset, MME"), the form sounddevice resolves uniquely;
+    a name only one device carries stays bare.
+    """
     import sounddevice as sd
 
+    devices = [(str(d.get("name") or "").strip(), d.get("hostapi"))
+               for d in sd.query_devices() if d.get("max_input_channels", 0) > 0]
+    devices = [(name, hostapi) for name, hostapi in devices if name]
+    counts: dict[str, int] = {}
+    for name, _ in devices:
+        counts[name] = counts.get(name, 0) + 1
+    hostapis: list = []
+    if any(count > 1 for count in counts.values()):
+        try:
+            hostapis = list(sd.query_hostapis())
+        except Exception:
+            hostapis = []  # no way to tell them apart: keep the bare name once
     names: list[str] = []
-    for device in sd.query_devices():
-        name = str(device.get("name") or "").strip()
-        if name and device.get("max_input_channels", 0) > 0 and name not in names:
+    for name, hostapi in devices:
+        if counts[name] > 1 and isinstance(hostapi, int) and 0 <= hostapi < len(hostapis):
+            api = str(hostapis[hostapi].get("name") or "").strip()
+            if api:
+                name = f"{name}, {api}"
+        if name not in names:
             names.append(name)
     return names
 
@@ -93,6 +115,7 @@ class Recorder:
         self._chunks: list = []
         self._stream = None
         self._lock = threading.Lock()
+        self._open_lock = threading.Lock()  # opening/closing the stream is one owned operation
         self.version = 0  # goes up whenever the speaker goes on after a pause
         self.heard_at = 0.0  # when sound last came in from the microphone
 
@@ -110,19 +133,23 @@ class Recorder:
         """
         import sounddevice as sd
 
-        self._chunks = []
-        self._arm(on_level, on_done, continuous, on_pause, time.monotonic())
-        callback = lambda indata, *_: self._chunk(indata, time.monotonic())  # noqa: E731
-        try:
-            self._stream = self._open(sd, self.microphone or None, callback)
-        except Exception:
-            if not self.microphone:
-                raise
-            # The chosen microphone was unplugged: fall back to the default
-            # rather than leaving OpenSky deaf.
-            logging.getLogger(__name__).warning(
-                "microphone %r could not be opened; using the system default", self.microphone, exc_info=True)
-            self._stream = self._open(sd, None, callback)
+        with self._open_lock:
+            if self._stream is not None:
+                return  # already recording: never open a second stream over the first
+            self._chunks = []
+            self.version += 1  # a transcript from before this start can never match again
+            self._arm(on_level, on_done, continuous, on_pause, time.monotonic())
+            callback = lambda indata, *_: self._chunk(indata, time.monotonic())  # noqa: E731
+            try:
+                self._stream = self._open(sd, self.microphone or None, callback)
+            except Exception:
+                if not self.microphone:
+                    raise
+                # The chosen microphone was unplugged: fall back to the default
+                # rather than leaving OpenSky deaf.
+                logging.getLogger(__name__).warning(
+                    "microphone %r could not be opened; using the system default", self.microphone, exc_info=True)
+                self._stream = self._open(sd, None, callback)
 
     @staticmethod
     def _open(sd, device: str | None, callback):
@@ -204,10 +231,11 @@ class Recorder:
         """Stop recording and return the audio as a WAV file."""
         import numpy as np
 
-        stream, self._stream = self._stream, None
-        if stream is not None:
-            stream.stop()
-            stream.close()
+        with self._open_lock:
+            stream, self._stream = self._stream, None
+            if stream is not None:
+                stream.stop()
+                stream.close()
         with self._lock:
             audio = np.concatenate(self._chunks) if self._chunks else np.zeros((0, 1), dtype="int16")
         return to_wav(audio.tobytes())

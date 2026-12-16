@@ -154,6 +154,7 @@ class Engine:
     agent: Any = None
     running: bool = False
     context: dict = field(default_factory=dict)
+    _listen_lock: threading.Lock = field(default_factory=threading.Lock)  # listen/stop never overlap
     _confirm: threading.Event = field(default_factory=threading.Event)
     _confirm_ok: bool = False
 
@@ -326,12 +327,17 @@ class Engine:
 
     def listen(self) -> None:
         """Open the microphone for good: every sentence is heard until the user mutes it."""
+        with self._listen_lock:  # the watchdog and a settings save can both ask at once
+            self._listen()
+
+    def _listen(self) -> None:
         self.muted = False
         if self.recording:
             return
         if self.recorder is None or self.transcribe is None:
             self.emit({"type": "status", "text": 'Voice needs: pip install "opensky[voice]"'})
             return
+        self.early = None  # nothing heard before this start belongs to its first sentence
         self.recording = True
         self.emit({"type": "recording", "on": True})
         if hasattr(self.recorder, "microphone"):
@@ -362,7 +368,12 @@ class Engine:
 
     def voice_stop(self, msg: dict) -> None:
         """Stop listening; transcribe and run the last words, unless the user cancelled."""
+        with self._listen_lock:
+            self._voice_stop(msg)
+
+    def _voice_stop(self, msg: dict) -> None:
         self.muted = True
+        self.early = None
         if not self.recording:
             return
         self.recording = False
@@ -392,10 +403,12 @@ class Engine:
         threading.Thread(target=self._hear, args=(wav, True, early[1] if current else None), daemon=True).start()
 
     def _end_listening(self) -> None:
-        if self.recording:
-            self.recording = False
-            self.recorder.stop()
-            self.emit({"type": "recording", "on": False})
+        with self._listen_lock:
+            self.early = None  # a pause transcript from this session must not carry over a restart
+            if self.recording:
+                self.recording = False
+                self.recorder.stop()
+                self.emit({"type": "recording", "on": False})
 
     def _hear(self, wav: bytes, listening: bool = False, early: Future | None = None) -> None:
         try:
