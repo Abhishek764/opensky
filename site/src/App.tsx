@@ -1,8 +1,14 @@
+import { MotionConfig } from 'motion/react'
 import BlurText from './components/reactbits/BlurText'
+import Button from './components/Button'
+import Clouds from './components/Clouds'
 import Modes from './components/Modes'
 import Replay from './components/Replay'
+import Tilt from './components/Tilt'
 import Wind from './components/Wind'
+import { CAPTURES } from './captures'
 import { asset, INSTALLER, RELEASE, REPO } from './links'
+import { useScrollScenes } from './scroll'
 
 function Nav() {
   return (
@@ -20,7 +26,7 @@ function Nav() {
               <li><a href={REPO}>GitHub</a></li>
             </ul>
           </nav>
-          <a className="btn btn--primary nav__cta" href={INSTALLER}>Download</a>
+          <Button kind="primary" className="nav__cta" href={INSTALLER}>Download</Button>
         </div>
       </div>
     </header>
@@ -40,6 +46,7 @@ function Hero() {
             style={{ objectPosition: '40% 60%' }}
             fetchPriority="high"
           />
+          <Clouds />
         </div>
         <Wind count={60} />
         <div className="container hero__inner">
@@ -57,13 +64,15 @@ function Hero() {
             />
             <p className="lead">Say a task. OpenSky sees your screen and does the clicking.</p>
             <div className="actions">
-              <a className="btn btn--primary" href={INSTALLER}>Download for Windows</a>
-              <a className="btn btn--secondary" href={REPO}>Read the source</a>
+              <Button kind="primary" href={INSTALLER}>Download for Windows</Button>
+              <Button kind="secondary" href={REPO}>Read the source</Button>
             </div>
-            <p className="meta">Free and MIT licensed. Windows 10 and 11, 57&nbsp;MB.</p>
+            <p className="meta">Free and MIT licensed. Windows 10 and 11, 275&nbsp;MB.</p>
           </div>
           <div className="hero__stage">
-            <Replay id="replay" sky={false} />
+            <Tilt max={5}>
+              <Replay id="replay" sky={false} />
+            </Tilt>
           </div>
         </div>
       </div>
@@ -94,7 +103,7 @@ const MODELS = [
 function ModesSection() {
   return (
     <section className="section" aria-labelledby="modes-h">
-      <div className="container">
+      <div className="container" data-rise>
         <Modes head={<h2 id="modes-h">Do it, or show me?</h2>} />
       </div>
     </section>
@@ -105,13 +114,13 @@ function Stop() {
   return (
     <section className="section stop" id="stop" aria-labelledby="stop-h">
       <div className="container split">
-        <div className="split__head">
+        <div className="split__head" data-rise>
           <h2 id="stop-h">How do I stop it?</h2>
           <p className="lead">Any of these, any time.</p>
         </div>
         <ol className="split__body stop__list">
           {STOPS.map((s) => (
-            <li key={s.line} className="stop__row">
+            <li key={s.line} className="stop__row" data-rise>
               <span className="stop__keys">
                 {s.keys.map((k, i) => <kbd key={i}>{k}</kbd>)}
               </span>
@@ -131,7 +140,7 @@ function Privacy() {
         <img src={asset('photos/above-clouds.jpg')} width={2000} height={1333} alt="" loading="lazy" style={{ objectPosition: '50% 55%' }} />
       </div>
       <div className="container band__inner">
-        <div className="band__text">
+        <div className="band__text" data-rise>
           <h2 id="privacy-h">Where do my screenshots go?</h2>
           <p className="lead">
             Only to the model you pick. No server, no account. Your key stays in Windows Credential
@@ -147,7 +156,7 @@ function Models() {
   return (
     <section className="section" id="models" aria-labelledby="models-h">
       <div className="container split">
-        <div className="split__head">
+        <div className="split__head" data-rise>
           <h2 id="models-h">Which models can it use?</h2>
           <p className="lead">Any that reads images. Pick one in Settings.</p>
         </div>
@@ -158,7 +167,7 @@ function Models() {
             </thead>
             <tbody>
               {MODELS.map((m) => (
-                <tr key={m.name}>
+                <tr key={m.name} data-rise>
                   <th scope="row">{m.name}</th>
                   <td><code>{m.model}</code></td>
                   <td>{m.key}</td>
@@ -176,24 +185,26 @@ function Close() {
   return (
     <section className="section close" aria-labelledby="close-h">
       <div className="container close__inner">
-        <div className="close__text">
+        <div className="close__text" data-rise>
           <h2 id="close-h">Is it really free?</h2>
           <p className="lead">
             Yes. MIT licensed, no sign-up, no fee. You pay your model provider for what you use, or nothing
             with a local model.
           </p>
           <div className="actions">
-            <a className="btn btn--primary" href={INSTALLER}>Download for Windows</a>
-            <a className="btn btn--secondary" href={RELEASE}>All releases</a>
+            <Button kind="primary" href={INSTALLER}>Download for Windows</Button>
+            <Button kind="secondary" href={RELEASE}>All releases</Button>
           </div>
         </div>
         <div className="close__side">
-          <figure className="close__shot" data-kind="product">
-            <img src={asset('captures/bar-sorted.png')} width={680} height={128} alt="The OpenSky bar reporting: Done. 214 files moved into Documents, Images, Installers and Archives." loading="lazy" />
+          <figure className="close__shot" data-kind="product" data-rise>
+            <Tilt>
+            <img src={asset('captures/bar-sorted.png')} width={CAPTURES['bar-sorted'].width} height={CAPTURES['bar-sorted'].height} alt="The OpenSky bar reporting: Done. 214 files moved into Documents, Images, Installers and Archives." loading="lazy" />
+            </Tilt>
           </figure>
-          <div className="close__code">
+          <div className="close__code" data-rise>
             <p className="meta">Or run it from source, with Python 3.10 or newer:</p>
-            <pre><code>{`pip install git+${REPO}\nopensky`}</code></pre>
+            <pre><code>{`pip install git+${REPO}\nopensky run "open the Wi-Fi settings"`}</code></pre>
             <a className="link-btn" href={`${REPO}/blob/main/CONTRIBUTING.md`}>Read the contributing guide</a>
           </div>
         </div>
@@ -229,8 +240,9 @@ function Footer() {
 }
 
 export default function App() {
+  useScrollScenes()
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <a className="skip" href="#main">Skip to content</a>
       <Nav />
       <main id="main">
@@ -242,6 +254,6 @@ export default function App() {
         <Close />
       </main>
       <Footer />
-    </>
+    </MotionConfig>
   )
 }

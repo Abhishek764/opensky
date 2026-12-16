@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass
 from typing import Callable, Protocol
 
-from opensky.screen import Screenshot
+from opensky import elements as uia
+from opensky.screen import Screenshot, changed_share
+
+log = logging.getLogger("opensky.tools")
+
+# A change this big (a menu, a dialog, a new page) is the screen reacting; a caret, a spinner or a few typed
+# letters are smaller.
+BIG_CHANGE = 0.005
+QUIET = 0.15  # after a big change, the screen has settled once it holds this long
+NO_CHANGE = 0.35  # with no big change by now, the action changed little: look
+APP_START = 3.0  # an app can take this long to show a window
+POLL = 0.03
 
 
 class Overlay(Protocol):
@@ -35,6 +47,7 @@ class ToolResult:
     acted: bool = False  # changed the screen, so the agent should look again
     screenshot: Screenshot | None = None
     ok: bool = True  # False when the action failed or was refused
+    slow: bool = False  # the screen may take seconds to change, e.g. an app starting
 
 
 def _fn(name: str, description: str, props: dict, required: list[str] | None = None) -> dict:
@@ -68,8 +81,9 @@ SCHEMAS: list[dict] = [
     ),
     _fn(
         "type_text",
-        "Type text into the focused field. Click the field first if it is not focused.",
-        {"text": {"type": "string"}, "sensitive": _SENSITIVE, "reason": _REASON},
+        "Type text into the focused field, or into the listed field `element`.",
+        {"text": {"type": "string"}, "element": {"type": "integer", "description": "a field's number in the list"},
+         "sensitive": _SENSITIVE, "reason": _REASON},
         ["text"],
     ),
     _fn(
@@ -83,6 +97,14 @@ SCHEMAS: list[dict] = [
         "Scroll at a point. Positive amount scrolls up, negative scrolls down (about 5 per page).",
         {"amount": {"type": "integer"}, "x": _X, "y": _Y},
         ["amount"],
+    ),
+    _fn(
+        "press",
+        "Press a control from the newest list by its number: a button, link, tab, menu item, checkbox or row. "
+        "A field gets the keyboard focus.",
+        {"element": {"type": "integer", "description": "the control's number in the list"}, "sensitive": _SENSITIVE,
+         "reason": _REASON},
+        ["element"],
     ),
     _fn("open", "Open an app by its name (\"chrome\", \"word\"), a file path, or a web URL. To open an app, give its name, never a URL: a URL opens in the default browser.", {"target": {"type": "string"}}, ["target"]),
     _fn("wait", "Wait for the screen to update, e.g. a page load.", {"seconds": {"type": "number"}}, ["seconds"]),
@@ -131,19 +153,76 @@ class ToolBox:
         capture: Callable[[], Screenshot],
         overlay: Overlay | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+        reader=None,  # elements.Reader: the controls on screen; None to work from pixels alone
     ):
         self.executor = executor
         self._capture = capture
         self.overlay = overlay or NullOverlay()
         self.sleep = sleep
+        self.clock = clock
+        self.reader = reader
+        self.elements: list[uia.Element] = []  # the newest list the model was given
         self.last: Screenshot | None = None
 
     def schemas(self) -> list[dict]:
+        if self.reader is None:
+            return [s for s in SCHEMAS if s["function"]["name"] != "press"]
         return SCHEMAS
+
+    def observe(self, shot: Screenshot) -> str:
+        """Read the controls on `shot` and return them as the list the model reads; "" when there are none."""
+        self.elements = []
+        if self.reader is None:
+            return ""
+        screen = (shot.left, shot.top, shot.left + round(shot.width * shot.scale),
+                  shot.top + round(shot.height * shot.scale))
+        try:
+            self.elements = self.reader.read(screen)
+        except Exception:  # an app that won't answer: the screenshot alone still works
+            log.warning("could not read the controls on screen", exc_info=True)
+        return uia.lines(self.elements, shot)
+
+    def element(self, args: dict) -> uia.Element | None:
+        """The listed control `args` names, if any."""
+        try:
+            n = int(args["element"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        return self.elements[n - 1] if 1 <= n <= len(self.elements) else None
 
     def look(self) -> Screenshot:
         self.last = self._capture()
         return self.last
+
+    def settle(self, longest: float, wait_for_change: float = NO_CHANGE) -> Screenshot:
+        """Look once the screen has reacted to what was done: QUIET seconds after it stops changing,
+        or after `wait_for_change` with no big change at all, and never later than `longest`."""
+        before = self.last.image if self.last else None
+        start = self.clock()
+        changed_at = None
+        while True:
+            shot = self.look()
+            now = self.clock()
+            if before is not None and changed_share(before, shot.image) >= BIG_CHANGE:
+                changed_at = now
+            before = shot.image
+            if changed_at is None:
+                settled = now - start >= wait_for_change
+            else:
+                settled = now - changed_at >= QUIET
+            if settled or now - start >= longest:
+                return shot
+            self.sleep(POLL)
+
+    def show_target(self, args: dict) -> None:
+        """Point at where an action would land, so the user sees it while deciding to allow it."""
+        el = self.element(args)
+        try:
+            x, y = el.center if el is not None else self._pt(args)
+        except (KeyError, TypeError, ValueError):  # no point, or not numbers: nothing to show
+            return
+        self.overlay.point(x, y, str(args.get("reason", "")))
 
     def _pt(self, args: dict, kx: str = "x", ky: str = "y") -> tuple[int, int]:
         if self.last is None:
@@ -169,6 +248,23 @@ class ToolBox:
                 ex.click(x, y, button="right")
             return ToolResult(f"{name} at ({args['x']}, {args['y']}).", acted=True)
 
+        if name == "press":
+            el = self.element(args)
+            if el is None or self.reader is None:
+                return ToolResult(f"There is no control #{args.get('element')} in the newest list.", ok=False)
+            try:
+                self.reader.check(el)
+            except uia.Stale:
+                return ToolResult(f"Not pressed: #{args['element']} changed since the list was made. "
+                                  "Use the new list.", acted=True, ok=False)
+            x, y = el.center
+            ov.pulse(x, y)
+            how = self.reader.press(el)
+            if how is None:  # no pattern for it: click its centre
+                ex.click(x, y)
+                how = "click"
+            return ToolResult(f"Pressed #{args['element']} {uia.describe(el)} ({how}).", acted=True)
+
         if name == "drag":
             x1, y1 = self._pt(args)
             x2, y2 = self._pt(args, "x2", "y2")
@@ -176,6 +272,16 @@ class ToolBox:
             return ToolResult("Dragged.", acted=True)
 
         if name == "type_text":
+            if "element" in args:
+                el = self.element(args)
+                if el is None or self.reader is None:
+                    return ToolResult(f"There is no control #{args['element']} in the newest list.", ok=False)
+                try:
+                    self.reader.check(el)
+                except uia.Stale:
+                    return ToolResult(f"Not typed: #{args['element']} changed since the list was made. "
+                                      "Use the new list.", acted=True, ok=False)
+                self.reader.focus(el)
             ex.type_text(str(args["text"]))
             return ToolResult(f"Typed {len(str(args['text']))} characters.", acted=True)
 
@@ -194,8 +300,7 @@ class ToolBox:
 
         if name == "open":
             ex.open(str(args["target"]))
-            self.sleep(1.0)
-            return ToolResult(f"Opened {args['target']}.", acted=True)
+            return ToolResult(f"Opened {args['target']}.", acted=True, slow=True)
 
         if name == "wait":
             self.sleep(min(max(float(args.get("seconds", 1)), 0), 10))

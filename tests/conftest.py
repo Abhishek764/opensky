@@ -50,6 +50,19 @@ class FakeOverlay:
         self.calls.append(("pulse", x, y))
 
 
+class FakeTime:
+    """A clock that moves only when something sleeps, so waits cost the tests nothing."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def clock(self):
+        return self.now
+
+
 def make_shot(scale=2.0):
     return Screenshot(image=Image.new("RGB", (100, 50)), scale=scale, left=0, top=0)
 

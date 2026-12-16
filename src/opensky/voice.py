@@ -1,7 +1,7 @@
 """Voice input: record from the microphone, stop when the speaker goes quiet, transcribe.
 
-Transcription runs on this PC with Whisper (faster-whisper, base.en): about 0.7 s for a
-3 s command on a laptop CPU, measured, with no account. It starts while the speaker is
+Transcription runs on this PC with Parakeet (parakeet.py), or with Whisper (faster-whisper,
+base.en) until Parakeet is fetched: about 0.55 s for a short command on a laptop CPU, measured. It starts while the speaker is
 still pausing, so most of that time is gone by the moment the sentence ends. Without it, a speech-to-text API.
 Needs the optional extra: pip install "opensky[voice]".
 """

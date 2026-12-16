@@ -1,7 +1,8 @@
 # Architecture
 
-OpenSky is a small Python application. This page explains how the parts fit
-together so you can find your way around before changing anything.
+OpenSky is a Python engine behind an Electron desktop app. This page explains
+how the parts fit together so you can find your way around before changing
+anything.
 
 ## Goals
 
@@ -15,7 +16,8 @@ together so you can find your way around before changing anything.
 
 ```
 src/opensky/
-  cli.py        entry point: app, run, init, doctor
+  cli.py        entry point: engine, run, init, doctor
+  engine.py     `opensky engine`: JSON lines on stdin/stdout for the desktop app
   config.py     Config dataclass, provider presets, ~/.opensky/config.json
   secrets.py    API keys in the OS keychain (keyring)
   llm.py        builds OpenAI-compatible clients
@@ -28,18 +30,17 @@ src/opensky/
   context.py    active window, selected text, focus handling
   voice.py      microphone recording and speech-to-text
   speech.py     captions said out loud, with the optional speak extra
-  ui/
-    app.py      wires everything; threads and signals
-    bar.py      floating command bar
-    overlay.py  click-through drawing layer
-    settings.py provider / model / key dialog
-    tray.py     system tray icon
-    native.py   per-platform window tweaks
+  parakeet.py   on-device speech-to-text
+  elements.py   the controls on screen, through UI Automation
+desktop/src/
+  main.ts       windows (bar, overlay, settings, beacon), tray, engine process
+  engine.ts     starts `opensky engine` and speaks its protocol
+  ui/           the windows' scripts
 ```
 
-Dependencies point one way: `ui` → `agent` → `tools` → `actions`/`screen`.
-`agent` knows nothing about Qt, so it runs the same in the terminal
-(`opensky run`) and in tests.
+Dependencies point one way: `engine` → `agent` → `tools` → `actions`/`screen`.
+`agent` knows nothing about the desktop app, so it runs the same in the
+terminal (`opensky run`) and in tests.
 
 ## The loop
 
@@ -71,23 +72,23 @@ and gives coordinates in that image. `Screenshot.to_screen` maps them back:
 real_x = monitor_left + image_x × scale
 ```
 
-On Windows, Qt makes the process per-monitor DPI aware, so capture (mss),
-input (pyautogui, pynput) and drawing all use physical pixels. The overlay
-divides by the screen's device pixel ratio to draw in Qt's logical pixels.
+The engine makes itself per-monitor DPI aware on Windows, so capture (mss)
+and input (pyautogui, pynput) use physical pixels. Overlay drawing goes to the
+desktop app in screen pixels, and the overlay window maps them to its own.
 
 ## Threads
 
-| Thread | Runs |
+| Thread (engine) | Runs |
 | --- | --- |
-| Qt main thread | command bar, overlay, tray, settings |
+| Main | reads commands from stdin and dispatches them |
 | Agent worker | `Agent.run`; blocking model calls and actions |
+| Voice | microphone and transcription |
 | pynput keyboard | hotkey and Esc-Esc detection |
 | pynput mouse | user-took-the-mouse detection |
 
-Workers never touch widgets. They emit signals on a `Bridge` QObject, and Qt
-delivers them on the main thread. `SignalOverlay` turns overlay calls from the
-worker into signals. Confirmation blocks the worker on a `threading.Event`
-until the user clicks **Allow** or **Deny**.
+Every thread reports to the desktop app by writing one JSON event per line to
+stdout. Confirmation blocks the agent worker on a `threading.Event` until the
+user allows or denies the step in the bar.
 
 ## Stopping
 

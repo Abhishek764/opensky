@@ -1,17 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef } from 'react'
+import { gsap } from 'gsap'
+import { ScrollTrigger } from 'gsap/ScrollTrigger'
+import { useGSAP } from '@gsap/react'
 import { asset } from '../links'
 import Wind from './Wind'
+import { CAPTURES } from '../captures'
 
-// The OpenSky settings dialog as captured by scripts/capture_ui.py, in its own pixels.
-const DIALOG = { w: 520, h: 290 }
-const KEY_FIELD = { x: 87, y: 107, w: 422, h: 26 }
-const SAVE = { x: 341, y: 253, w: 81, h: 26 }
+gsap.registerPlugin(ScrollTrigger, useGSAP)
+
+const DIALOG = { w: CAPTURES.settings.width, h: CAPTURES.settings.height }
+const KEY_FIELD = CAPTURES.settings.key
+const SAVE = CAPTURES.settings.save
+const ASK = CAPTURES['bar-ask']
 
 const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(2)}%`
 
 type Props = {
-  /** Play the sequence when scrolled into view (otherwise show the end state). */
-  play?: boolean
   label?: string
   id?: string
   /** Draw its own sky and wind; off when the page already sets it on the sky. */
@@ -20,44 +24,51 @@ type Props = {
 
 /**
  * OpenSky answering "Where do I paste my API key?" by pointing at its own
- * settings field: the bar arrives, the pointer lands, the field is circled,
- * the caption appears. Steps are CSS transitions on opacity and transform.
+ * settings field: the bar arrives, the pointer glides in, the field is circled,
+ * Save pulses, the caption appears. One GSAP timeline, started when the stage
+ * scrolls into view; under reduced motion the end state shows and nothing moves.
  */
-export default function Replay({ play = true, label = 'Paste it here', id, sky = true }: Props) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [step, setStep] = useState(4)
-  const [runs, setRuns] = useState(0)
+export default function Replay({ label = 'Paste it here', id, sky = true }: Props) {
+  const stage = useRef<HTMLDivElement>(null)
+  const timeline = useRef<gsap.core.Timeline | null>(null)
 
-  useEffect(() => {
-    if (!play) return
-    const el = ref.current
-    if (!el) return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    let timers: number[] = []
-    const run = () => {
-      setStep(0)
-      timers = [350, 1150, 1750, 2450].map((t, i) => window.setTimeout(() => setStep(i + 1), t))
-    }
-    const io = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          run()
-          io.disconnect()
+  useGSAP(
+    () => {
+      const media = gsap.matchMedia()
+      media.add('(prefers-reduced-motion: no-preference)', () => {
+        const ease = 'power3.out'
+        gsap.set('.replay__ping', { autoAlpha: 0 })
+        timeline.current = gsap
+          .timeline({ paused: true, defaults: { ease, duration: 0.6 } })
+          .fromTo('.replay__bar', { autoAlpha: 0, y: -12 }, { autoAlpha: 1, y: 0 }, 0.35)
+          .fromTo(
+            '.replay__pointer',
+            { autoAlpha: 0, x: -90, y: -70 },
+            { autoAlpha: 1, x: 0, y: 0, duration: 0.8, ease: 'power2.inOut' },
+            1.0,
+          )
+          .fromTo('.replay__ring', { autoAlpha: 0, scale: 0.9 }, { autoAlpha: 1, scale: 1, ease: 'back.out(2)' }, 1.75)
+          .set('.replay__ping', { autoAlpha: 1, scale: 0.35 }, 2.3)
+          .to('.replay__ping', { autoAlpha: 0, scale: 1.2, duration: 0.9 }, 2.3)
+          .fromTo('.replay__caption', { autoAlpha: 0, y: 10 }, { autoAlpha: 1, y: 0 }, 2.45)
+        ScrollTrigger.create({
+          trigger: stage.current,
+          start: 'top 75%',
+          once: true,
+          onEnter: () => timeline.current?.play(),
+        })
+        return () => {
+          timeline.current = null
         }
-      },
-      { threshold: 0.35 },
-    )
-    if (runs === 0) io.observe(el)
-    else run()
-    return () => {
-      io.disconnect()
-      timers.forEach(window.clearTimeout)
-    }
-  }, [play, runs])
+      })
+      return () => media.revert() // kills the timeline and its ScrollTrigger
+    },
+    { scope: stage },
+  )
 
   return (
     <figure className={sky ? 'replay' : 'replay replay--bare'} data-kind="product" id={id}>
-      <div className="replay__stage" ref={ref} data-step={step}>
+      <div className="replay__stage" ref={stage}>
         {sky && (
           <>
             <div className="replay__sky" data-slot="desktop" data-alt="A bright blue sky with wind-blown clouds, as a desktop wallpaper">
@@ -78,17 +89,17 @@ export default function Replay({ play = true, label = 'Paste it here', id, sky =
           className="replay__bar"
           data-motion
           src={asset('captures/bar-ask.png')}
-          width={680}
-          height={84}
-          alt="The OpenSky command bar with the question typed in: Where do I paste my API key?"
+          width={ASK.width}
+          height={ASK.height}
+          alt="The OpenSky bar with the question it heard: Where do I paste my API key?"
         />
 
-        <div className="replay__dialog">
+        <div className="replay__dialog" style={{ aspectRatio: `${DIALOG.w} / ${DIALOG.h}` }}>
           <img
             src={asset('captures/settings.png')}
             width={DIALOG.w}
             height={DIALOG.h}
-            alt="OpenSky settings: provider, model, endpoint, API key and cursor speed"
+            alt="OpenSky settings with OpenAI picked: API key, model and Fetch models"
           />
           <span
             className="replay__ring"
@@ -114,20 +125,19 @@ export default function Replay({ play = true, label = 'Paste it here', id, sky =
           </span>
           <span
             className="replay__pulse"
-            data-motion
             aria-hidden="true"
             style={{ left: pct(SAVE.x + SAVE.w / 2, DIALOG.w), top: pct(SAVE.y + SAVE.h / 2, DIALOG.h) }}
-          />
+          >
+            <span className="replay__ping" />
+          </span>
         </div>
 
         <p className="replay__caption" data-motion>
           Paste your key here, then press Save.
         </p>
-        {play && (
-          <button type="button" className="replay__again" onClick={() => setRuns((r) => r + 1)}>
-            Play again
-          </button>
-        )}
+        <button type="button" className="replay__again" onClick={() => timeline.current?.restart()}>
+          Play again
+        </button>
       </div>
     </figure>
   )
