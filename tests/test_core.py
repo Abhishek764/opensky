@@ -36,7 +36,7 @@ def test_grid_keeps_size():
 
 
 def test_data_url():
-    assert Screenshot(Image.new("RGB", (4, 4)), 1, 0, 0).data_url().startswith("data:image/png;base64,")
+    assert Screenshot(Image.new("RGB", (4, 4)), 1, 0, 0).data_url().startswith("data:image/jpeg;base64,")
 
 
 # -- safety -----------------------------------------------------------------
@@ -223,3 +223,23 @@ def test_noise_alone_is_not_speech():
 def test_talking_from_the_first_moment_still_ends_the_sentence():
     ended = _sentence_end([0.1] * 40 + [0.004] * 40)
     assert ended is not None and ended < 2.0 + 1.0
+
+
+def test_opensky_with_no_command_prints_help(capsys):
+    from opensky.cli import main
+
+    assert main([]) == 0
+    assert "engine" in capsys.readouterr().out
+
+
+def test_the_engine_and_the_desktop_app_carry_one_version():
+    import json
+    import re
+    from pathlib import Path
+
+    from opensky import __version__
+
+    root = Path(__file__).resolve().parent.parent
+    pyproject = re.search(r'^version = "([^"]+)"', (root / "pyproject.toml").read_text(encoding="utf-8"), re.M)
+    desktop = json.loads((root / "desktop" / "package.json").read_text(encoding="utf-8"))["version"]
+    assert pyproject.group(1) == __version__ == desktop

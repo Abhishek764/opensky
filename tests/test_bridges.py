@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import make_shot
+from conftest import FakeTime, make_shot
 
 from opensky.agent import Agent
 from opensky.bridges import BACKENDS, CliClient, parse_reply
@@ -17,28 +17,24 @@ from opensky.tools import ToolBox
 class FakeCli:
     """Stands in for a vendor CLI: records what it was given, prints scripted replies."""
 
-    def __init__(self, replies, to_file=False):
+    def __init__(self, replies):
         self.replies = list(replies)
-        self.to_file = to_file
         self.seen = []
 
     def __call__(self, argv, stdin, cwd: Path):
-        images = [a for a in argv if a.endswith(".png")]
+        images = [a for a in argv if a.endswith(".jpg")]
         self.seen.append({
             "argv": argv,
             "prompt": (cwd / "prompt.txt").read_text(encoding="utf-8"),
-            "image_bytes": Path(images[0]).read_bytes()[:8] if images else None,
+            "image_bytes": Path(images[0]).read_bytes()[:3] if images else None,
         })
-        text = self.replies.pop(0)
-        if self.to_file:
-            (cwd / "reply.txt").write_text(text, encoding="utf-8")
-            return "progress noise the agent must ignore"
-        return text
+        return self.replies.pop(0)
 
 
-def run_agent(backend_name, replies, executor, to_file=False):
-    cli = FakeCli(replies, to_file=to_file)
-    box = ToolBox(executor, capture=make_shot, sleep=lambda s: None)
+def run_agent(backend_name, replies, executor):
+    cli = FakeCli(replies)
+    time = FakeTime()
+    box = ToolBox(executor, capture=make_shot, sleep=time.sleep, clock=time.clock)
     agent = Agent(CliClient(BACKENDS[backend_name], run=cli), None, box)
     return agent.run("open the compose window"), cli
 
@@ -50,15 +46,10 @@ def test_cli_model_drives_the_agent(executor):
     assert answer == "Compose is open."
     assert executor.calls == [("click", 20, 40, "left", 1)]  # screenshot scale 2.0
     first = cli.seen[0]
-    assert first["image_bytes"] == b"\x89PNG\r\n\x1a\n"  # the screen goes along as a real PNG
+    assert first["image_bytes"] == b"\xff\xd8\xff"  # the screen goes along as a real JPEG
     assert "open the compose window" in first["prompt"]
     assert "- click:" in first["prompt"]
     assert "YOU CALLED: click" in cli.seen[1]["prompt"]  # the next turn sees what it did
-
-
-def test_reply_read_from_output_file(executor):
-    answer, _ = run_agent("chatgpt", [json.dumps({"say": "Nothing to do.", "calls": []})], executor, to_file=True)
-    assert answer == "Nothing to do."
 
 
 def test_json_wrapped_in_prose_or_fences(executor):
@@ -82,14 +73,6 @@ def test_a_cli_that_fails_quietly_is_an_error_not_a_finished_task(executor):
 
     with pytest.raises(RuntimeError, match=r"gave no answer: > build \| Error: Token refresh failed: 401$"):
         agent.run("open my email")
-
-
-def test_a_cli_that_writes_its_answer_to_a_file_may_print_nothing(executor):
-    answer = json.dumps({"say": "All set.", "calls": []})
-    script = f"open('reply.txt', 'w').write({answer!r})"
-    backend = replace(BACKENDS["chatgpt"], argv=lambda *_: [sys.executable, "-c", script])
-    agent = Agent(CliClient(backend), None, ToolBox(executor, capture=make_shot, sleep=lambda s: None))
-    assert agent.run("hello") == "All set."
 
 
 def test_subscription_provider_needs_no_key_or_model():

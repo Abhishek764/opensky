@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { asset } from '../links'
 import FadeContent from './reactbits/FadeContent'
+import { CAPTURES } from '../captures'
 
 type Mode = {
   id: string
@@ -10,29 +11,30 @@ type Mode = {
   mark?: { x: number; y: number; w: number; h: number }
 }
 
-// Sizes are the captures' own pixels (scripts/capture_ui.py, captures.json).
+const { 'bar-running': RUNNING, 'bar-done': DONE, 'bar-review': REVIEW, settings: SETTINGS } = CAPTURES
+
 const MODES: Mode[] = [
   {
     id: 'do',
     tab: 'Do it',
     line: 'Ask for a result. OpenSky clicks and types until it is done, and you watch every move.',
     shots: [
-      { img: 'captures/bar-running.png', w: 680, h: 84, alt: 'The OpenSky bar while it works, with a red Stop button.' },
-      { img: 'captures/bar-done.png', w: 680, h: 128, alt: "The OpenSky bar when finished: Done. Wi-Fi settings are open and you're connected to Home-5G." },
+      { img: 'captures/bar-running.png', w: RUNNING.width, h: RUNNING.height, alt: 'The OpenSky pill while it works: Opening Wi-Fi settings, with a Stop button.' },
+      { img: 'captures/bar-done.png', w: DONE.width, h: DONE.height, alt: "The OpenSky bar when finished: Done. Wi-Fi settings are open and you're connected to Home-5G." },
     ],
   },
   {
     id: 'show',
     tab: 'Show me',
     line: 'Ask how. It points, circles and captions on your screen, and leaves the clicking to you.',
-    shots: [{ img: 'captures/settings.png', w: 520, h: 290, alt: 'The OpenSky settings window, with the Fetch models button circled.' }],
-    mark: { x: 422, y: 43, w: 87, h: 26 },
+    shots: [{ img: 'captures/settings.png', w: SETTINGS.width, h: SETTINGS.height, alt: 'The OpenSky settings window, with the Fetch models button circled.' }],
+    mark: SETTINGS.fetch,
   },
   {
     id: 'ask',
     tab: 'Ask me first',
     line: 'Sending, buying or deleting? It stops and waits for you to press Allow.',
-    shots: [{ img: 'captures/bar-review.png', w: 680, h: 144, alt: 'The OpenSky bar asking to review a click that sends an email, with Allow and Deny.' }],
+    shots: [{ img: 'captures/bar-review.png', w: REVIEW.width, h: REVIEW.height, alt: 'The OpenSky bar asking before it presses Send on an email to Alex, with Allow and Deny.' }],
   },
 ]
 
@@ -90,7 +92,7 @@ export default function Modes({ head }: { head: ReactNode }) {
               <img src={asset('photos/sky-wind.jpg')} width={2000} height={1330} alt="" loading="lazy" />
             </div>
             {m.shots.map((shot) => (
-              <div key={shot.img} className="modes__frame" style={{ maxWidth: shot.w }}>
+              <div key={shot.img} className="modes__frame" style={{ maxWidth: Math.min(shot.w, 600) }}>
                 <img src={asset(shot.img)} width={shot.w} height={shot.h} alt={shot.alt} loading="lazy" />
                 {m.mark && (
                   <span

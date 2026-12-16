@@ -173,6 +173,18 @@ def test_switching_provider_closes_the_old_client_and_warms_the_new_one(no_keych
     assert warmed
 
 
+def test_a_new_chat_warms_its_conversation():
+    shell = Shell()
+    shell.engine.prewarm()
+    warmed = []
+    shell.client.warm = lambda model, messages, tools: warmed.append(len(messages))
+    shell.send(type="chat.new", id=1)
+    shell.reply_to(1)
+    deadline = time.monotonic() + 2
+    while not warmed and time.monotonic() < deadline:  # warm-up runs on its own thread
+        time.sleep(0.01)
+    assert warmed == [1]  # only the system prompt: the conversation is fresh
+
 def test_simple_commands_are_answered_without_the_model():
     shell = Shell()
     shell.engine.quick = lambda text: "Opened chrome." if text == "open chrome" else None

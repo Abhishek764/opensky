@@ -83,22 +83,25 @@ function create(options: Electron.BrowserWindowConstructorOptions, page: Page): 
 // -- start with Windows --------------------------------------------------------
 
 /** An installed OpenSky starts through Squirrel's Update.exe, which runs the newest version. */
+const updateExe = path.resolve(path.dirname(process.execPath), '..', 'Update.exe');
+// Only an installed copy can start with Windows: a build run from its folder has no Update.exe to point at.
+const installed = app.isPackaged && fs.existsSync(updateExe);
+
 function loginItem(openAtLogin?: boolean): Electron.Settings {
-  const updateExe = path.resolve(path.dirname(process.execPath), '..', 'Update.exe');
   return { openAtLogin, path: updateExe, args: ['--processStart', `"${path.basename(process.execPath)}"`] };
 }
 
 function startsWithWindows(): boolean {
-  return app.isPackaged && app.getLoginItemSettings(loginItem()).openAtLogin;
+  return installed && app.getLoginItemSettings(loginItem()).openAtLogin;
 }
 
 function setStartWithWindows(on: boolean): void {
-  if (app.isPackaged) app.setLoginItemSettings(loginItem(on));
+  if (installed) app.setLoginItemSettings(loginItem(on));
 }
 
 /** On by default: the first run of an installed OpenSky turns it on; after that the tray switch decides. */
 function startWithWindowsOnFirstRun(): void {
-  if (!app.isPackaged) return;
+  if (!installed) return;
   const marker = path.join(app.getPath('userData'), 'start-with-windows-set');
   if (fs.existsSync(marker)) return;
   setStartWithWindows(true);
@@ -248,7 +251,7 @@ function createTray(): void {
         label: 'Start with Windows',
         type: 'checkbox',
         checked: startsWithWindows(),
-        enabled: app.isPackaged, // a development run has no installed copy to start
+        enabled: installed, // a copy that is not installed has nothing to start
         click: (item) => setStartWithWindows(item.checked),
       },
       { type: 'separator' },
