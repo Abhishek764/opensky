@@ -15,7 +15,7 @@ import time
 from typing import Callable
 
 from opensky import safety
-from opensky.tools import ToolBox, ToolResult
+from opensky.tools import APP_START, ToolBox, ToolResult
 
 SYSTEM_PROMPT = """You are OpenSky, an assistant that operates the user's computer for them.
 You see the screen as screenshots with a faint labelled grid every 100 pixels.
@@ -52,7 +52,7 @@ class Agent:
         *,
         max_steps: int = 30,
         keep_screenshots: int = 2,
-        settle_seconds: float = 0.35,
+        settle_seconds: float = 1.5,
         confirm: Confirm | None = None,
         confirm_all: bool = False,
         on_event: OnEvent | None = None,
@@ -189,7 +189,7 @@ class Agent:
                 self.on_event("answer", answer)
                 return answer
 
-            acted, all_ok = False, True
+            acted, slow, all_ok = False, False, True
             shots = []
             for call in calls:
                 self._check_stop()
@@ -199,6 +199,7 @@ class Agent:
                     continue
                 result = self._run_call(call)
                 acted = acted or result.acted
+                slow = slow or result.slow
                 all_ok = all_ok and result.ok
                 if result.screenshot is not None:
                     shots.append(result.screenshot)
@@ -209,9 +210,11 @@ class Agent:
                 self.on_event("answer", answer)
                 return answer
             if acted and not self._held():
-                self.toolbox.sleep(self.settle_seconds)
+                if slow:
+                    shots.append(self.toolbox.settle(max(self.settle_seconds, APP_START + 1), APP_START))
+                else:
+                    shots.append(self.toolbox.settle(self.settle_seconds))
                 self._check_stop()
-                shots.append(self.toolbox.look())
             if not self._held():
                 for shot in shots[-1:]:
                     self.messages.append(self._image_message("Screen now", shot))

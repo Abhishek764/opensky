@@ -6,7 +6,15 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Protocol
 
-from opensky.screen import Screenshot
+from opensky.screen import Screenshot, changed_share
+
+# A change this big (a menu, a dialog, a new page) is the screen reacting; a caret, a spinner or a few typed
+# letters are smaller.
+BIG_CHANGE = 0.005
+QUIET = 0.15  # after a big change, the screen has settled once it holds this long
+NO_CHANGE = 0.35  # with no big change by now, the action changed little: look
+APP_START = 3.0  # an app can take this long to show a window
+POLL = 0.03
 
 
 class Overlay(Protocol):
@@ -35,6 +43,7 @@ class ToolResult:
     acted: bool = False  # changed the screen, so the agent should look again
     screenshot: Screenshot | None = None
     ok: bool = True  # False when the action failed or was refused
+    slow: bool = False  # the screen may take seconds to change, e.g. an app starting
 
 
 def _fn(name: str, description: str, props: dict, required: list[str] | None = None) -> dict:
@@ -131,11 +140,13 @@ class ToolBox:
         capture: Callable[[], Screenshot],
         overlay: Overlay | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ):
         self.executor = executor
         self._capture = capture
         self.overlay = overlay or NullOverlay()
         self.sleep = sleep
+        self.clock = clock
         self.last: Screenshot | None = None
 
     def schemas(self) -> list[dict]:
@@ -144,6 +155,26 @@ class ToolBox:
     def look(self) -> Screenshot:
         self.last = self._capture()
         return self.last
+
+    def settle(self, longest: float, wait_for_change: float = NO_CHANGE) -> Screenshot:
+        """Look once the screen has reacted to what was done: QUIET seconds after it stops changing,
+        or after `wait_for_change` with no big change at all, and never later than `longest`."""
+        before = self.last.image if self.last else None
+        start = self.clock()
+        changed_at = None
+        while True:
+            shot = self.look()
+            now = self.clock()
+            if before is not None and changed_share(before, shot.image) >= BIG_CHANGE:
+                changed_at = now
+            before = shot.image
+            if changed_at is None:
+                settled = now - start >= wait_for_change
+            else:
+                settled = now - changed_at >= QUIET
+            if settled or now - start >= longest:
+                return shot
+            self.sleep(POLL)
 
     def _pt(self, args: dict, kx: str = "x", ky: str = "y") -> tuple[int, int]:
         if self.last is None:
@@ -194,8 +225,7 @@ class ToolBox:
 
         if name == "open":
             ex.open(str(args["target"]))
-            self.sleep(1.0)
-            return ToolResult(f"Opened {args['target']}.", acted=True)
+            return ToolResult(f"Opened {args['target']}.", acted=True, slow=True)
 
         if name == "wait":
             self.sleep(min(max(float(args.get("seconds", 1)), 0), 10))

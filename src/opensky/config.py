@@ -46,7 +46,7 @@ class Config:
     max_steps: int = 30
     screenshot_max_width: int = 1280
     grid: bool = True
-    settle_seconds: float = 0.35
+    settle_seconds: float = 1.5  # most time to wait for the screen to settle after acting
     keep_screenshots: int = 2
 
     mouse_speed: float = 0.15  # seconds per cursor move; 0 = instant

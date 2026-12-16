@@ -11,9 +11,10 @@ import io
 import sys
 from dataclasses import dataclass
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 JPEG_QUALITY = 70
+VISIBLE = 24  # a pixel brighter or darker than this, 0..255, has changed
 
 
 @dataclass
@@ -44,6 +45,14 @@ class Screenshot:
 
     def data_url(self) -> str:
         return "data:image/jpeg;base64," + base64.b64encode(self.jpeg()).decode("ascii")
+
+
+def changed_share(a: Image.Image, b: Image.Image) -> float:
+    """The share of pixels, 0..1, that look different in two screenshots."""
+    if a.size != b.size:
+        return 1.0
+    diff = ImageChops.difference(a.convert("L"), b.convert("L"))
+    return diff.point(lambda v: 255 if v > VISIBLE else 0).histogram()[255] / (a.width * a.height)
 
 
 def enable_dpi_awareness() -> None:

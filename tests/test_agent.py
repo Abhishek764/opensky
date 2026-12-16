@@ -1,9 +1,14 @@
 import json
 
-from conftest import FakeClient, make_shot, reply, tool_call
+from conftest import FakeClient, FakeTime, make_shot, reply, tool_call
 
 from opensky.agent import Agent
 from opensky.tools import ToolBox
+
+
+def _images(request) -> int:
+    return sum(p.get("type") == "image_url" for m in request["messages"] if isinstance(m.get("content"), list)
+               for p in m["content"])
 
 
 def make_agent(client, executor, overlay=None, **kw):
@@ -13,7 +18,8 @@ def make_agent(client, executor, overlay=None, **kw):
         shots.append(make_shot())
         return shots[-1]
 
-    box = ToolBox(executor, capture=capture, overlay=overlay, sleep=lambda s: None)
+    time = FakeTime()
+    box = ToolBox(executor, capture=capture, overlay=overlay, sleep=time.sleep, clock=time.clock)
     return Agent(client, "test-model", box, **kw), shots
 
 
@@ -36,7 +42,7 @@ def test_clicks_in_real_pixels_and_looks_again(executor):
     agent, shots = make_agent(client, executor)
     assert agent.run("click the thing") == "Clicked it."
     assert executor.calls == [("click", 20, 40, "left", 1)]  # scale 2.0
-    assert len(shots) == 2  # automatic screenshot after acting
+    assert _images(client.requests[1]) == 2  # the first look, and an automatic one after acting
     second = client.requests[1]["messages"]
     assert second[-2] == {"role": "tool", "tool_call_id": "c1", "content": "click at (10, 20)."}
     assert second[-1]["role"] == "user"
@@ -52,7 +58,7 @@ def test_several_actions_in_one_turn(executor):
     agent, shots = make_agent(client, executor)
     agent.run("search hello")
     assert [c[0] for c in executor.calls] == ["click", "type", "press"]
-    assert len(shots) == 2  # one look after the whole batch, not one per action
+    assert _images(client.requests[1]) == 2  # one look after the whole batch, not one per action
 
 
 def test_sensitive_action_declined(executor):
@@ -225,7 +231,8 @@ def test_stop_ends_a_pause(executor):
 
 def test_custom_instructions_join_the_system_prompt(executor):
     client = FakeClient([reply("Namaste.")])
-    box = ToolBox(executor, capture=make_shot, sleep=lambda s: None)
+    time = FakeTime()
+    box = ToolBox(executor, capture=make_shot, sleep=time.sleep, clock=time.clock)
     agent = Agent(client, "test-model", box, instructions="Answer in Hindi.")
     agent.run("hi")
     assert "Answer in Hindi." in client.requests[0]["messages"][0]["content"]

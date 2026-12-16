@@ -1,6 +1,9 @@
-from conftest import make_shot
+from PIL import Image
 
-from opensky.tools import SCHEMAS, ToolBox
+from conftest import FakeTime, make_shot
+
+from opensky.screen import Screenshot
+from opensky.tools import APP_START, NO_CHANGE, QUIET, SCHEMAS, ToolBox
 
 
 def box(executor, overlay=None):
@@ -67,3 +70,48 @@ def test_style_captions(executor):
     b = ToolBox(executor, capture=make_shot, overlay=Ov(), sleep=lambda s: None)
     assert not b.call("style_captions", {"background": "yellow", "color": "black"}).acted
     assert calls == [("yellow", "black")]
+
+
+def _screens(time, frames):
+    """A capture that plays `frames`, a list of (from this time on, colour), against the fake clock."""
+    def capture():
+        colour = [c for t, c in frames if time.now >= t][-1]
+        return Screenshot(Image.new("RGB", (100, 50), colour), 1.0, 0, 0)
+    return capture
+
+
+def test_settle_looks_soon_after_a_small_change(executor):
+    time = FakeTime()
+    b = ToolBox(executor, capture=_screens(time, [(0, "white")]), sleep=time.sleep, clock=time.clock)
+    b.look()
+    b.settle(1.5)
+    assert NO_CHANGE <= time.now < NO_CHANGE + 0.1
+
+
+def test_settle_waits_for_a_big_change_to_finish(executor):
+    time = FakeTime()
+    frames = [(0, "white"), (0.1, "grey"), (0.2, "black"), (0.3, "blue")]  # a menu animating open
+    b = ToolBox(executor, capture=_screens(time, frames), sleep=time.sleep, clock=time.clock)
+    b.look()
+    shot = b.settle(1.5)
+    assert shot.image.getpixel((0, 0)) == (0, 0, 255)  # the finished screen, not a frame mid-way
+    assert 0.3 + QUIET <= time.now < 0.3 + QUIET + 0.1
+
+
+def test_settle_gives_up_on_a_screen_that_never_stops(executor):
+    time = FakeTime()
+    frames = [(i / 10, "white" if i % 2 else "black") for i in range(100)]  # a video
+    b = ToolBox(executor, capture=_screens(time, frames), sleep=time.sleep, clock=time.clock)
+    b.look()
+    b.settle(1.5)
+    assert 1.5 <= time.now < 1.6
+
+
+def test_open_waits_for_the_app_to_appear(executor):
+    time = FakeTime()
+    frames = [(0, "white"), (1.2, "black")]  # the window shows 1.2 s after launch
+    b = ToolBox(executor, capture=_screens(time, frames), sleep=time.sleep, clock=time.clock)
+    b.look()
+    assert b.call("open", {"target": "notepad"}).slow
+    shot = b.settle(4.0, APP_START)
+    assert shot.image.getpixel((0, 0)) == (0, 0, 0)

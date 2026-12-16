@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from conftest import make_shot
+from conftest import FakeTime, make_shot
 
 from opensky.agent import Agent
 from opensky.bridges import BACKENDS, CliClient, parse_reply
@@ -34,7 +34,8 @@ class FakeCli:
 
 def run_agent(backend_name, replies, executor, to_file=False):
     cli = FakeCli(replies, to_file=to_file)
-    box = ToolBox(executor, capture=make_shot, sleep=lambda s: None)
+    time = FakeTime()
+    box = ToolBox(executor, capture=make_shot, sleep=time.sleep, clock=time.clock)
     agent = Agent(CliClient(BACKENDS[backend_name], run=cli), None, box)
     return agent.run("open the compose window"), cli
 

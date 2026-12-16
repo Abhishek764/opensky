@@ -53,7 +53,7 @@ through Ollama or LM Studio.
 | **Knows your context** | Picks up the active window and any text you had selected when you summoned it. |
 | **You stay in charge** | Press `Esc` twice, hit **Stop**, or press the shortcut again to stop. Use your mouse or keyboard and it pauses, then carries on once you stop. Talk or type while it works to change what it does. |
 | **Reviews risky steps** | Sending, posting, paying, deleting and similar actions wait for your **Allow**. |
-| **Fast loop** | Chains several actions per turn and gets a fresh screenshot automatically after each batch, so it never wastes a round trip asking to look. Screenshots go as JPEG: ready in 70 ms and about 140 KB on a 1080p screen, against 210 ms and 450 KB as PNG (measured). |
+| **Fast loop** | Chains several actions per turn and gets a fresh screenshot automatically after each batch, so it never wastes a round trip asking to look. Screenshots go as JPEG: ready in 70 ms and about 140 KB on a 1080p screen, against 210 ms and 450 KB as PNG (measured). After acting it looks once the screen stops changing, so a menu or a new page is shown finished, not half drawn, and a launched app is seen as soon as its window settles: 0.66 s after the launch instead of a fixed 1.46 s (measured, Notepad). |
 | **Private by default** | Screenshots go only to the model provider you configure, or nowhere at all with a local model. Nothing is stored. |
 
 Full comparison with Skydive: [docs/SKYDIVE.md](docs/SKYDIVE.md).
@@ -239,6 +239,7 @@ API keys are never written to this file; keep them in environment variables.
 | `screenshot_max_width` | `1280` | Screenshots are scaled to this width. |
 | `grid` | `true` | Draw a faint coordinate grid on screenshots; improves click accuracy. |
 | `keep_screenshots` | `2` | How many recent screenshots stay in the conversation. |
+| `settle_seconds` | `1.5` | Most time to wait for the screen to stop changing after an action. |
 
 ## How it works
 
