@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { asset } from '../links'
 import Wind from './Wind'
 
-// The OpenSky settings dialog as captured by scripts/capture_ui.py, in its own pixels.
+// The OpenSky settings dialog as captured, in its own pixels.
 const DIALOG = { w: 520, h: 290 }
 const KEY_FIELD = { x: 87, y: 107, w: 422, h: 26 }
 const SAVE = { x: 341, y: 253, w: 81, h: 26 }

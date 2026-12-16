@@ -223,3 +223,10 @@ def test_noise_alone_is_not_speech():
 def test_talking_from_the_first_moment_still_ends_the_sentence():
     ended = _sentence_end([0.1] * 40 + [0.004] * 40)
     assert ended is not None and ended < 2.0 + 1.0
+
+
+def test_opensky_with_no_command_prints_help(capsys):
+    from opensky.cli import main
+
+    assert main([]) == 0
+    assert "engine" in capsys.readouterr().out

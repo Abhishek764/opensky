@@ -1,4 +1,4 @@
-# Build the engine the desktop app runs: dist\opensky-engine\opensky-engine.exe (no Qt).
+# Build the engine the desktop app runs: dist\opensky-engine\opensky-engine.exe.
 #   powershell -ExecutionPolicy Bypass -File packaging\build_engine.ps1
 #
 # A one-folder build, not --onefile, with no UPX: plain files on disk, with
@@ -57,8 +57,6 @@ VSVersionInfo(
   --collect-data _sounddevice_data `
   --hidden-import pyscreeze --hidden-import pygetwindow --hidden-import pymsgbox --hidden-import pytweening `
   --exclude-module tkinter `
-  --exclude-module PySide6 `
-  --exclude-module opensky.ui `
   "$root\packaging\launcher.py"
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 

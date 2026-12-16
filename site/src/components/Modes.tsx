@@ -10,7 +10,7 @@ type Mode = {
   mark?: { x: number; y: number; w: number; h: number }
 }
 
-// Sizes are the captures' own pixels (scripts/capture_ui.py, captures.json).
+// Sizes are the captures' own pixels (captures.json).
 const MODES: Mode[] = [
   {
     id: 'do',
