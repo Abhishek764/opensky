@@ -11,12 +11,15 @@ python -m pip install --upgrade pip
 python -m pip install -e ".[voice]" pyinstaller
 python scripts/make_icons.py
 
+# Generate the UI Automation bindings now, so the build carries them and the app never writes them.
+python -c "from comtypes.client import GetModule; GetModule('UIAutomationCore.dll')"
 python -m PyInstaller --noconfirm --clean --windowed `
   --name OpenSky `
   --icon packaging/opensky.ico `
   --add-data "src/opensky/assets;opensky/assets" `
   --collect-submodules pynput `
   --collect-submodules keyring `
+  --collect-submodules comtypes `
   --collect-submodules opensky `
   --hidden-import pyscreeze --hidden-import pygetwindow --hidden-import pymsgbox --hidden-import pytweening `
   --exclude-module tkinter `

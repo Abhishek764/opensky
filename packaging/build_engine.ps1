@@ -36,6 +36,8 @@ VSVersionInfo(
 )
 "@ | Set-Content -Encoding utf8 $versionFile
 
+# Generate the UI Automation bindings now, so the build carries them and the app never writes them.
+& $python -c "from comtypes.client import GetModule; GetModule('UIAutomationCore.dll')"
 & $python -m PyInstaller --noconfirm --clean --console --noupx `
   --name opensky-engine `
   --distpath "$root\dist" `
@@ -45,6 +47,7 @@ VSVersionInfo(
   --version-file $versionFile `
   --collect-submodules pynput `
   --collect-submodules keyring `
+  --collect-submodules comtypes `
   --collect-submodules opensky `
   --collect-all faster_whisper `
   --collect-all ctranslate2 `
