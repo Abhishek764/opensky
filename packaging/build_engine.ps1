@@ -50,6 +50,7 @@ VSVersionInfo(
   --collect-submodules comtypes `
   --collect-submodules opensky `
   --collect-all faster_whisper `
+  --collect-all onnx_asr `
   --collect-all ctranslate2 `
   --collect-all onnxruntime `
   --collect-all sounddevice `

@@ -159,8 +159,10 @@ the model knows its actions finish the job (a shortcut, an app, some typing) it
 says so in the same reply, and OpenSky stops there instead of spending another
 step to look at the result; a failed action is still checked; that is
 the service's own response time (measured: the same with a smaller screenshot
-or with GPT-5.6 Luna). Speech is turned into text on your PC with Whisper
-(`base.en`), no key needed. Transcribing starts as soon as you pause, so the
+or with GPT-5.6 Luna). Speech is turned into text on your PC with NVIDIA's
+Parakeet TDT 0.6B v3, no key needed: about 0.1 s for a short command against
+0.55 s for Whisper `base.en` (median of 8 clips, measured on a laptop CPU).
+Transcribing starts as soon as you pause, so the
 text is ready within about 0.1 s of the end of your sentence (measured on five
 spoken commands; 0.55 s without the early start). If you carry on talking, the
 early text is dropped and the whole sentence is transcribed again.
@@ -223,7 +225,10 @@ Any other OpenAI-compatible server: set `base_url` and `model` in the config.
 `OPENSKY_API_KEY`, `OPENSKY_PROVIDER`, `OPENSKY_MODEL` and `OPENSKY_BASE_URL`
 override the file.
 
-Voice runs on your PC with faster-whisper when the `voice` extra is installed.
+Voice runs on your PC when the `voice` extra is installed. The first start
+fetches the Parakeet model once in the background (about 670 MB, from one
+pinned revision, each file checked against its SHA-256) and uses Whisper
+`base.en` until it is ready. Set `speech_model` to `"whisper"` to keep Whisper.
 Without it, voice uses a speech-to-text endpoint (`/audio/transcriptions`).
 OpenAI and Groq both offer one; set `stt_base_url`, `stt_api_key` and `stt_model` to use a
 different provider from the main model.
@@ -247,6 +252,7 @@ API keys are never written to this file; keep them in environment variables.
 | `grid` | `true` | Draw a faint coordinate grid on screenshots; improves click accuracy. |
 | `keep_screenshots` | `2` | How many recent screenshots stay in the conversation. |
 | `settle_seconds` | `1.5` | Most time to wait for the screen to stop changing after an action. |
+| `speech_model` | `"parakeet"` | Speech to text on your PC: `"parakeet"`, or `"whisper"` for Whisper `base.en`. |
 
 ## How it works
 

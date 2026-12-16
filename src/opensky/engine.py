@@ -455,8 +455,9 @@ COMMANDS: dict[str, Callable[[Engine, dict], Any]] = {
 
 
 def _wire_voice(engine: Engine) -> None:
-    """Microphone plus the fastest transcriber available: Whisper on this PC, else the provider's API."""
-    from opensky import voice
+    """Microphone plus the best transcriber available: Parakeet on this PC, Whisper on this PC while
+    Parakeet downloads, else the provider's API."""
+    from opensky import parakeet, voice
 
     if not voice.available():
         return
@@ -471,7 +472,22 @@ def _wire_voice(engine: Engine) -> None:
             return voice.transcribe(make_stt_client(engine.cfg), engine.cfg.stt_model, wav)
 
         engine.transcribe = cloud
+    if engine.cfg.speech_model == "parakeet" and parakeet.runtime_available():  # takes over once it is ready
+        threading.Thread(target=_quietly, args=(lambda: _use_parakeet(engine),), daemon=True).start()
     engine.recorder = voice.Recorder()
+
+
+def _use_parakeet(engine: Engine) -> None:
+    """Fetch Parakeet if it is missing, load it, and take over from Whisper for the next sentence."""
+    from opensky import parakeet
+
+    if not parakeet.installed():
+        log.info("fetching the Parakeet speech model (about 670 MB, once)")
+        parakeet.install()
+    model = parakeet.Parakeet()
+    model.warm()
+    engine.transcribe = model.transcribe
+    log.info("speech to text: %s", model.name)
 
 
 def _quietly(fn: Callable[[], Any]) -> None:
