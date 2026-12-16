@@ -15,6 +15,15 @@ const config: ForgeConfig = {
     name: 'OpenSky',
     executableName: 'opensky',
     icon: './assets/icon',
+    extendInfo: { NSMicrophoneUsageDescription: 'OpenSky listens for spoken commands when the microphone is enabled.' },
+    // Packaging changes Electron's fuses and Info.plist, so local macOS builds need a new signature.
+    osxSign: {
+      identity: '-',
+      identityValidation: false,
+      preAutoEntitlements: false,
+      continueOnError: false,
+      optionsForFile: () => ({ hardenedRuntime: false }),
+    },
     appCopyright: 'OpenSky contributors, MIT licence',
     extraResource: ['./assets', ...(existsSync(engine) ? [engine] : [])],
   },

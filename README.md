@@ -65,8 +65,8 @@ Full comparison with Skydive: [docs/SKYDIVE.md](docs/SKYDIVE.md).
 [latest release](https://github.com/Abhishek764/opensky/releases/latest) and run
 it. OpenSky installs for your user (no admin prompt), starts listening, and
 starts with Windows from then on (switch that off in the tray menu). Pick a
-model in Settings the first time. A portable zip is there too. macOS and Linux
-have no desktop app yet: install from source below and use `opensky run`.
+model in Settings the first time. A portable zip is there too. macOS users can
+build the desktop app from source. On Linux, use `opensky run`.
 
 The installer is not code-signed yet, so Windows SmartScreen may say "Windows
 protected your PC" the first time: choose **More info**, then **Run anyway**.
@@ -98,7 +98,7 @@ export OPENAI_API_KEY=sk-...          # Windows PowerShell: $env:OPENAI_API_KEY=
 opensky doctor --ping                  # checks screen capture, input, key, model
 ```
 
-Then start the desktop app (Windows) with Node 22:
+Then start the desktop app on Windows or macOS with Node 22:
 
 ```bash
 cd desktop
@@ -108,8 +108,21 @@ npm start
 
 It uses the `.venv` above; set `OPENSKY_PYTHON` to use a different Python.
 OpenSky's windows are hidden from screenshots; set `OPENSKY_SHOW_IN_CAPTURE=1`
-when you want to capture them. On macOS and Linux there is no desktop app yet:
-use `opensky run` in a terminal.
+when you want to capture them. On Linux, use `opensky run` in a terminal.
+
+To build a macOS app you can open from Finder, install the engine in
+`~/.local/bin` from the repository root and then package the shell:
+
+```bash
+uv tool install --with 'opensky[voice] @ .' .
+cd desktop
+npm ci
+npm run package
+```
+
+Open `OpenSky.app` under `desktop/out`. In **System Settings → Privacy &
+Security**, allow microphone access for spoken commands, screen recording so
+OpenSky can see the screen, and accessibility access so it can click and type.
 
 Try:
 
@@ -122,7 +135,7 @@ Prefer the terminal? `opensky run "open example.com and scroll to the bottom"`.
 
 ### The desktop app
 
-`desktop/` is the Windows app: an Electron shell (bar, overlay, settings, tray)
+`desktop/` is the Electron shell (bar, overlay, settings, tray)
 that drives the Python agent through `opensky engine`, a JSON-lines process on
 stdin and stdout.
 

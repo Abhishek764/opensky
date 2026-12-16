@@ -21,14 +21,20 @@ interface Pending {
 const REQUEST_TIMEOUT_MS = 45_000;
 const MAX_RESTART_DELAY_MS = 10_000;
 
-/** The packaged engine sits in resources; in development it runs from the repo's venv. */
+/** Windows bundles its engine, while macOS packages use the user-installed CLI. */
 export function engineCommand(): Command {
+  const windows = process.platform === 'win32';
+  const python = process.env.OPENSKY_PYTHON;
   if (app.isPackaged) {
-    return { file: path.join(process.resourcesPath, 'opensky-engine', 'opensky-engine.exe'), args: ['engine'] };
+    if (python) return { file: python, args: ['-m', 'opensky', 'engine'] };
+    const file = windows
+      ? path.join(process.resourcesPath, 'opensky-engine', 'opensky-engine.exe')
+      : path.join(app.getPath('home'), '.local', 'bin', 'opensky');
+    return { file, args: ['engine'] };
   }
   const repo = path.resolve(app.getAppPath(), '..');
-  const python = process.env.OPENSKY_PYTHON || path.join(repo, '.venv', 'Scripts', 'python.exe');
-  return { file: python, args: ['-m', 'opensky', 'engine'], cwd: repo };
+  const venvPython = windows ? path.join('Scripts', 'python.exe') : path.join('bin', 'python');
+  return { file: python || path.join(repo, '.venv', venvPython), args: ['-m', 'opensky', 'engine'], cwd: repo };
 }
 
 export class Engine extends EventEmitter<{ event: [EngineEvent] }> {
@@ -44,11 +50,18 @@ export class Engine extends EventEmitter<{ event: [EngineEvent] }> {
 
   start(): void {
     const { file, args, cwd } = this.command;
+    // Finder launches with a short PATH and the engine needs to find provider CLIs.
+    const enginePath =
+      process.platform === 'darwin'
+        ? [process.env.PATH, path.join(app.getPath('home'), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin']
+            .filter(Boolean)
+            .join(path.delimiter)
+        : process.env.PATH;
     const proc = spawn(file, args, {
       cwd,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, PYTHONUTF8: '1', PYTHONUNBUFFERED: '1' },
+      env: { ...process.env, PATH: enginePath, PYTHONUTF8: '1', PYTHONUNBUFFERED: '1' },
     });
     this.proc = proc;
     readline.createInterface({ input: proc.stdout! }).on('line', (line) => this.receive(line));
