@@ -39,8 +39,6 @@
 /* ---------- controls ---------- */
 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-xs); min-height: 48px; padding: 0 var(--space-lg); border: 0; border-radius: var(--radius-pill); background: none; color: var(--color-ink); font: 500 var(--text-md)/1 var(--font-body); white-space: nowrap; text-decoration: none; cursor: pointer; transition: background-color var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out); }
-.btn:hover { transform: translateY(-1px); }
-.btn:active { transform: translateY(1px); transition-duration: var(--dur-micro); }
 .btn:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 3px; transition: none; }
 .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; transform: none; }
 .btn--primary { background: var(--color-accent); color: var(--color-accent-ink); box-shadow: inset 0 1px 0 color-mix(in oklab, var(--color-light) 35%, transparent), var(--shadow-card); }
@@ -88,9 +86,7 @@ h1, h2 { font-weight: var(--display-weight); line-height: 1.02; }
 .replay__pointer svg { position: absolute; left: -12px; top: -30px; fill: var(--color-product); }
 .replay__tag { position: absolute; left: 50%; bottom: 36px; translate: -50% 0; padding: var(--space-2xs) var(--space-sm); border-radius: 999px; background: var(--color-product-deep); color: var(--color-product-ink); font-size: var(--text-sm); font-weight: 500; white-space: nowrap; }
 .replay__pulse { position: absolute; width: 0; height: 0; }
-.replay__pulse::after { content: ""; position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; border: 3px solid var(--color-product); border-radius: 50%; opacity: 0; }
-.replay__stage[data-step="4"] .replay__pulse::after { animation: ping 900ms var(--ease-out) 1 both; }
-@keyframes ping { from { opacity: 1; transform: scale(0.35); } to { opacity: 0; transform: scale(1.2); } }
+.replay__ping { position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; border: 3px solid var(--color-product); border-radius: 50%; opacity: 0; }
 .replay__caption { position: absolute; z-index: 4; left: 50%; bottom: 6%; translate: -50% 0; width: max-content; max-width: 72%; padding: var(--space-sm) var(--space-lg); border-radius: var(--radius-product); background: var(--color-product-panel); color: var(--color-product-ink); font-size: var(--text-md); font-weight: 500; text-align: center; box-shadow: var(--shadow-card); }
 .replay__again { position: absolute; z-index: 5; right: var(--space-md); top: var(--space-md); min-height: 44px; padding: 0 var(--space-md); border: 0; border-radius: var(--radius-pill); background: color-mix(in oklab, var(--color-light) 80%, transparent); color: var(--color-ink); font-size: var(--text-sm); font-weight: 500; box-shadow: var(--edge-light), var(--shadow-card); cursor: pointer; opacity: 0; transition: opacity var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out); }
 .replay__stage:hover .replay__again, .replay__again:focus-visible { opacity: 1; }
@@ -101,12 +97,9 @@ h1, h2 { font-weight: var(--display-weight); line-height: 1.02; }
 
 .replay--bare .replay__stage { overflow: visible; background: none; box-shadow: none; border-radius: 0; }
 
-/* Each part settles in at its step; with no script the end state shows. */
-.replay__bar, .replay__pointer, .replay__ring, .replay__caption { transition: opacity var(--dur-long) var(--ease-out), transform var(--dur-long) var(--ease-out); }
-.js .replay__stage[data-step="0"] .replay__bar { opacity: 0; transform: translateY(-10px); }
-.js .replay__stage:is([data-step="0"], [data-step="1"]) .replay__pointer { opacity: 0; transform: translateY(-16px); }
-.js .replay__stage:is([data-step="0"], [data-step="1"], [data-step="2"]) .replay__ring { opacity: 0; transform: scale(0.94); }
-.js .replay__stage:not([data-step="4"]) .replay__caption { opacity: 0; transform: translateY(8px); }
+/* GSAP plays the parts in (Replay.tsx). Until it runs they wait hidden; with no script or reduced motion the end state shows. */
+@media (prefers-reduced-motion: no-preference) { .js .replay [data-motion] { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .replay__again { display: none; } }
 
 @media (max-width: 40rem) {
   .replay__stage { aspect-ratio: 4 / 5; width: 100%; }
@@ -115,7 +108,6 @@ h1, h2 { font-weight: var(--display-weight); line-height: 1.02; }
   .replay__caption { max-width: 90%; font-size: var(--text-sm); }
   .replay__tag { font-size: var(--text-xs); }
 }
-@media (prefers-reduced-motion: reduce) { .replay__stage[data-step="4"] .replay__pulse::after { animation: none; } }
 
 /* ---------- sections ---------- */
 
@@ -133,9 +125,12 @@ h1, h2 { font-weight: var(--display-weight); line-height: 1.02; }
 .modes__tab { min-height: 48px; padding: 0 var(--space-lg); border: 0; border-radius: var(--radius-pill); background: none; color: var(--color-ink-2); font: 500 var(--text-lg)/1 var(--font-body); text-align: left; cursor: pointer; transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out); }
 .modes__tab:hover { background: var(--color-paper-2); color: var(--color-ink); }
 .modes__tab:active { transform: translateY(1px); }
-.modes__tab[aria-selected="true"] { background: var(--color-light); color: var(--color-ink); box-shadow: var(--edge-light), inset 0 0 0 1px var(--color-rule), var(--shadow-card); }
+.modes__tab { position: relative; isolation: isolate; }
+.modes__tab[aria-selected="true"] { color: var(--color-ink); }
+.modes__tab[aria-selected="true"]:hover { background: none; }
+.modes__glow { position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--color-light); box-shadow: var(--edge-light), inset 0 0 0 1px var(--color-rule), var(--shadow-card); }
 .modes__tab:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; transition: none; }
-.modes__panel { display: grid; gap: var(--space-lg); }
+.modes__content { display: grid; gap: var(--space-lg); }
 .modes__line { max-width: 40ch; font-size: var(--text-lead); color: var(--color-ink-2); }
 .modes__shot { position: relative; isolation: isolate; display: grid; place-content: center; gap: var(--space-lg); min-height: 32rem; margin: 0; padding: clamp(var(--space-lg), 5vw, var(--space-3xl)); overflow: hidden; border-radius: var(--radius-card); background: var(--color-shade); }
 .modes__sky { position: absolute; inset: 0; z-index: -1; }
@@ -153,7 +148,7 @@ kbd { display: inline-flex; align-items: center; min-height: 56px; min-width: 56
 
 /* Privacy: the one photograph band, its words on a clear panel */
 .band { position: relative; display: grid; align-items: end; min-height: 100svh; padding-block: var(--section-gap-s); }
-.band__photo { position: absolute; inset: 0; }
+.band__photo { position: absolute; inset: 0; overflow: hidden; }
 .band__inner { position: relative; z-index: 2; }
 .band__text { display: grid; gap: var(--space-md); max-width: 36rem; padding: var(--space-xl); border-radius: var(--radius-card); background: color-mix(in oklab, var(--color-light) 86%, transparent); box-shadow: var(--edge-light), var(--shadow-cast); }
 .band__text .lead { color: var(--color-ink-2); }

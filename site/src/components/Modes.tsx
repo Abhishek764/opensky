@@ -1,6 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { motion, type Variants } from 'motion/react'
 import { asset } from '../links'
-import FadeContent from './reactbits/FadeContent'
 import { CAPTURES } from '../captures'
 
 type Mode = {
@@ -40,16 +40,35 @@ const MODES: Mode[] = [
 
 const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(2)}%`
 
+const SPRING = { type: 'spring', stiffness: 380, damping: 34 } as const
+const EASE = [0.16, 1, 0.3, 1] as const
+
+// A panel coming in: its line, then each capture in turn, then the circle on it.
+const PANEL: Variants = { hidden: {}, shown: { transition: { staggerChildren: 0.09 } } }
+const PART: Variants = {
+  hidden: { opacity: 0, y: 14 },
+  shown: { opacity: 1, y: 0, transition: { duration: 0.5, ease: EASE } },
+}
+const MARK: Variants = {
+  hidden: { opacity: 0, scale: 0.88 },
+  shown: { opacity: 1, scale: 1, transition: { ...SPRING, delay: 0.35 } },
+}
+
 export default function Modes({ head }: { head: ReactNode }) {
   const [active, setActive] = useState(0)
+  const [switched, setSwitched] = useState(false) // the first panel is in the prerendered page: it shows without animating
   const tabs = useRef<(HTMLButtonElement | null)[]>([])
+  const choose = (i: number) => {
+    setActive(i)
+    setSwitched(true)
+  }
 
   const onKey = (e: KeyboardEvent) => {
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
     if (!step) return
     e.preventDefault()
     const next = (active + step + MODES.length) % MODES.length
-    setActive(next)
+    choose(next)
     tabs.current[next]?.focus()
   }
 
@@ -68,9 +87,10 @@ export default function Modes({ head }: { head: ReactNode }) {
             aria-selected={i === active}
             aria-controls={`panel-${m.id}`}
             tabIndex={i === active ? 0 : -1}
-            onClick={() => setActive(i)}
+            onClick={() => choose(i)}
           >
-            {m.tab}
+            {i === active && <motion.span className="modes__glow" layoutId="modes-glow" transition={SPRING} />}
+            <span className="modes__label">{m.tab}</span>
           </button>
         ))}
       </div>
@@ -85,31 +105,34 @@ export default function Modes({ head }: { head: ReactNode }) {
           aria-labelledby={`tab-${m.id}`}
           hidden={i !== active}
         >
-          <FadeContent key={i === active ? 'on' : 'off'} trigger="mount" duration={0.5} ease="power2.out" initialOpacity={0.2}>
-          <p className="modes__line">{m.line}</p>
-          <figure className="modes__shot" data-kind="product">
-            <div className="modes__sky" data-slot="modes-sky" data-alt="Blue sky with wind-blown clouds">
-              <img src={asset('photos/sky-wind.jpg')} width={2000} height={1330} alt="" loading="lazy" />
-            </div>
-            {m.shots.map((shot) => (
-              <div key={shot.img} className="modes__frame" style={{ maxWidth: Math.min(shot.w, 600) }}>
-                <img src={asset(shot.img)} width={shot.w} height={shot.h} alt={shot.alt} loading="lazy" />
-                {m.mark && (
-                  <span
-                    className="modes__mark"
-                    aria-hidden="true"
-                    style={{
-                      left: pct(m.mark.x - 4, shot.w),
-                      top: pct(m.mark.y - 4, shot.h),
-                      width: pct(m.mark.w + 8, shot.w),
-                      height: pct(m.mark.h + 8, shot.h),
-                    }}
-                  />
-                )}
-              </div>
-            ))}
-          </figure>
-          </FadeContent>
+          {i === active && (
+            <motion.div className="modes__content" variants={PANEL} initial={switched ? 'hidden' : false} animate="shown">
+              <motion.p className="modes__line" variants={PART}>{m.line}</motion.p>
+              <motion.figure className="modes__shot" data-kind="product" variants={PART}>
+                <div className="modes__sky" data-slot="modes-sky" data-alt="Blue sky with wind-blown clouds">
+                  <img src={asset('photos/sky-wind.jpg')} width={2000} height={1330} alt="" loading="lazy" />
+                </div>
+                {m.shots.map((shot) => (
+                  <motion.div key={shot.img} className="modes__frame" style={{ maxWidth: Math.min(shot.w, 600) }} variants={PART}>
+                    <img src={asset(shot.img)} width={shot.w} height={shot.h} alt={shot.alt} loading="lazy" />
+                    {m.mark && (
+                      <motion.span
+                        className="modes__mark"
+                        aria-hidden="true"
+                        variants={MARK}
+                        style={{
+                          left: pct(m.mark.x - 4, shot.w),
+                          top: pct(m.mark.y - 4, shot.h),
+                          width: pct(m.mark.w + 8, shot.w),
+                          height: pct(m.mark.h + 8, shot.h),
+                        }}
+                      />
+                    )}
+                  </motion.div>
+                ))}
+              </motion.figure>
+            </motion.div>
+          )}
         </div>
       ))}
       </div>
