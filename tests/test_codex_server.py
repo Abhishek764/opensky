@@ -4,7 +4,7 @@ import pytest
 
 from conftest import FakeExecutor, make_shot
 from opensky.agent import Agent
-from opensky.codex_server import CodexClient
+from opensky.codex_server import CodexClient, lean_flags
 from opensky.tools import ToolBox
 
 
@@ -102,3 +102,39 @@ def test_the_conversation_can_start_before_the_first_task():
     assert agent.run("hello") == "Hi."
     assert len(server.threads) == 1  # the first task did not wait for another
     assert "hello" in texts(server.turns[0])
+
+
+FEATURES = """apps                       stable             true
+plugins                    stable             true
+view_image                 stable             true
+memories                   removed            false
+skip_host_skill_discovery  under development  false
+"""
+
+
+def test_the_server_starts_without_mcp_servers_or_unused_features():
+    asked = []
+
+    def codex(exe, *args):
+        asked.append(args)
+        if args == ("features", "list"):
+            return FEATURES
+        return json.dumps([
+            {"name": "node_repl", "enabled": True},
+            {"name": "already_off", "enabled": False},
+            {"name": "bad name; rm", "enabled": True},
+        ])
+
+    flags = lean_flags("codex", run=codex)
+    pairs = list(zip(flags[::2], flags[1::2]))
+    assert ("--disable", "apps") in pairs and ("--disable", "view_image") in pairs
+    assert ("--disable", "memories") not in pairs  # removed in this Codex: naming it would fail the start
+    assert ("--enable", "skip_host_skill_discovery") in pairs
+    assert ("-c", "skills.include_instructions=false") in pairs
+    assert ("-c", "mcp_servers.node_repl.enabled=false") in pairs
+    assert not any("already_off" in f or "bad name" in f for f in flags)
+    assert asked[1][-3:] == ("mcp", "list", "--json") and "--disable" in asked[1]  # listed with plugins off
+
+
+def test_a_codex_that_cannot_list_starts_with_the_skill_switch_only():
+    assert lean_flags("codex", run=lambda exe, *args: "") == ["-c", "skills.include_instructions=false"]

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -23,16 +24,47 @@ from opensky.bridges import REPLY_RULES, REPLY_SCHEMA, parse_reply, render_lines
 
 TURN_TIMEOUT = 120
 STARTUP_TIMEOUT = 60
-# The same switches as the one-shot bridge: nothing a screen question uses.
-FLAGS = ["--enable", "skip_host_skill_discovery"] + [
-    arg for feature in ("skill_search", "apps", "plugins", "hooks", "shell_snapshot", "computer_use", "browser_use")
-    for arg in ("--disable", feature)
-]
+# Everything a screen planner never uses. Left on, Codex starts the user's MCP servers and sends tool and skill
+# descriptions with every conversation: 18,800 prompt tokens before OpenSky's own, against 9,800 (measured).
+LEAN_FEATURES = (
+    "apps", "plugins", "remote_plugin", "plugin_sharing", "skill_search", "skill_mcp_dependency_install", "hooks",
+    "shell_tool", "unified_exec", "shell_snapshot", "multi_agent", "computer_use", "browser_use", "browser_use_external",
+    "in_app_browser", "image_generation", "view_image", "goals", "sleep_tool", "tool_suggest", "memories",
+)
 PLANNER = (
     "You are the planner inside OpenSky, a desktop assistant. Each message brings the user's request or "
     "the results of the last actions, plus a screenshot. Decide the next UI actions and return them as data; "
     "OpenSky carries them out and shows you the screen again."
 )
+
+
+def _codex(exe: str, *args: str) -> str:
+    try:
+        done = subprocess.run([exe, *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return done.stdout if done.returncode == 0 else ""
+
+
+def lean_flags(exe: str, run: Callable[..., str] = _codex) -> list[str]:
+    """Switches for `codex app-server`: the lean features off, where this Codex has them, and every MCP server
+    in the user's config off."""
+    known = {line.split()[0] for line in run(exe, "features", "list").splitlines()
+             if line.split() and "removed" not in line}
+    flags = [arg for feature in LEAN_FEATURES if feature in known for arg in ("--disable", feature)]
+    if "skip_host_skill_discovery" in known:
+        flags += ["--enable", "skip_host_skill_discovery"]
+    flags += ["-c", "skills.include_instructions=false"]
+    try:  # listed with those features off, so servers that plugins bring are gone already
+        servers = json.loads(run(exe, *flags, "mcp", "list", "--json") or "[]")
+    except json.JSONDecodeError:
+        servers = []
+    for server in servers:
+        name = str(server.get("name", ""))
+        if server.get("enabled") and re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            flags += ["-c", f"mcp_servers.{name}.enabled=false"]
+    return flags
 
 
 class Rpc(Protocol):
@@ -49,7 +81,7 @@ class AppServer:
         if exe is None:
             raise RuntimeError("codex is not installed")
         self.proc = subprocess.Popen(
-            [exe, "app-server", *FLAGS],
+            [exe, "app-server", *lean_flags(exe)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, encoding="utf-8", errors="replace",
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
