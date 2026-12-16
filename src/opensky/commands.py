@@ -7,8 +7,9 @@ command exactly goes to the model as usual.
 
 from __future__ import annotations
 
+import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 Step = tuple  # ("press", [keys]) | ("type", text) | ("scroll", clicks, + is up)
 
@@ -43,6 +44,7 @@ TABLE: list[tuple[str, str, list[Step]]] = [
     (r"scroll up|up a bit", "Scrolled up.", [("scroll", SCROLL)]),
     (r"(?:scroll |go )?(?:to )?the top", "At the top.", _keys("ctrl", "home")),
     (r"(?:scroll |go )?(?:to )?the bottom", "At the bottom.", _keys("ctrl", "end")),
+    (r"(?:open )?find(?: on| in)?(?: the| this)? page|open find|find bar", "Opened find.", _keys("ctrl", "f")),
     (r"page down", "Paged down.", _keys("pagedown")),
     (r"page up", "Paged up.", _keys("pageup")),
     (r"go back|back", "Went back.", _keys("alt", "left")),
@@ -71,6 +73,14 @@ TABLE: list[tuple[str, str, list[Step]]] = [
     (r"(?:turn )?(?:the )?volume down|quieter", "Volume down.", _keys("volumedown") * VOLUME_STEPS),
     (r"mute|unmute", "Toggled mute.", _keys("volumemute")),
 ]
+
+# "Again" right after one of these does it once more: moving through a page, a zoom, the volume, tabs.
+AGAIN_PRESSES = {("ctrl", "add"), ("ctrl", "subtract"), ("volumeup",), ("volumedown",), ("pagedown",), ("pageup",),
+                 ("ctrl", "tab"), ("ctrl", "shift", "tab")}
+AGAIN_SECONDS = 15.0
+AGAIN = re.compile(r"^(?:again|once more|one more time|more|keep (?:going|scrolling)|scroll more|(?:a )?(?:little|bit) more"
+                   r"|a little|a bit more)$", re.I)
+LITTLE = re.compile(r"little|bit", re.I)
 
 COMPILED = [(re.compile(rf"^(?:{phrase})$", re.I), done, steps) for phrase, done, steps in TABLE]
 TYPE_RE = re.compile(r"^(?:type|write)\s*:?\s+(?P<text>.+)$", re.I | re.S)
@@ -107,6 +117,33 @@ def parse(text: str) -> Command | None:
                 return Command(done.format(key), [("press", [key])])
             return Command(done, list(steps))
     return None
+
+
+def _repeatable(command: Command) -> bool:
+    return all(step[0] == "scroll" or (step[0] == "press" and tuple(step[1]) in AGAIN_PRESSES) for step in command.steps)
+
+
+class Recall:
+    """Parses commands and remembers the last one, so "again" or "a little more" repeats it."""
+
+    def __init__(self) -> None:
+        self.last: Command | None = None
+        self.at = -math.inf
+
+    def parse(self, text: str, now: float) -> Command | None:
+        said = TRAILING.sub("", _clean(text).rstrip(" .,!?"))
+        if AGAIN.match(said):
+            if self.last is None or now - self.at > AGAIN_SECONDS:
+                return None  # nothing to repeat: the model works out what "more" means
+            self.at = now  # the command said in full stays the one repeated: "a little more" twice is two halves
+            if not LITTLE.search(said):
+                return self.last
+            return replace(self.last, steps=[("scroll", round(s[1] / 2)) if s[0] == "scroll" else s
+                                             for s in self.last.steps])  # a key press can't be halved
+        command = parse(text)
+        if command is not None and _repeatable(command):
+            self.last, self.at = command, now
+        return command
 
 
 def run(command: Command, executor) -> None:

@@ -2,6 +2,7 @@ import BlurText from './components/reactbits/BlurText'
 import Modes from './components/Modes'
 import Replay from './components/Replay'
 import Wind from './components/Wind'
+import { CAPTURES } from './captures'
 import { asset, INSTALLER, RELEASE, REPO } from './links'
 
 function Nav() {
@@ -60,7 +61,7 @@ function Hero() {
               <a className="btn btn--primary" href={INSTALLER}>Download for Windows</a>
               <a className="btn btn--secondary" href={REPO}>Read the source</a>
             </div>
-            <p className="meta">Free and MIT licensed. Windows 10 and 11, 57&nbsp;MB.</p>
+            <p className="meta">Free and MIT licensed. Windows 10 and 11, 275&nbsp;MB.</p>
           </div>
           <div className="hero__stage">
             <Replay id="replay" sky={false} />
@@ -189,11 +190,11 @@ function Close() {
         </div>
         <div className="close__side">
           <figure className="close__shot" data-kind="product">
-            <img src={asset('captures/bar-sorted.png')} width={680} height={128} alt="The OpenSky bar reporting: Done. 214 files moved into Documents, Images, Installers and Archives." loading="lazy" />
+            <img src={asset('captures/bar-sorted.png')} width={CAPTURES['bar-sorted'].width} height={CAPTURES['bar-sorted'].height} alt="The OpenSky bar reporting: Done. 214 files moved into Documents, Images, Installers and Archives." loading="lazy" />
           </figure>
           <div className="close__code">
             <p className="meta">Or run it from source, with Python 3.10 or newer:</p>
-            <pre><code>{`pip install git+${REPO}\nopensky`}</code></pre>
+            <pre><code>{`pip install git+${REPO}\nopensky run "open the Wi-Fi settings"`}</code></pre>
             <a className="link-btn" href={`${REPO}/blob/main/CONTRIBUTING.md`}>Read the contributing guide</a>
           </div>
         </div>

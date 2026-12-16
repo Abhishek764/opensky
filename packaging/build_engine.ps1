@@ -1,4 +1,4 @@
-# Build the engine the desktop app runs: dist\opensky-engine\opensky-engine.exe (no Qt).
+# Build the engine the desktop app runs: dist\opensky-engine\opensky-engine.exe.
 #   powershell -ExecutionPolicy Bypass -File packaging\build_engine.ps1
 #
 # A one-folder build, not --onefile, with no UPX: plain files on disk, with
@@ -36,6 +36,8 @@ VSVersionInfo(
 )
 "@ | Set-Content -Encoding utf8 $versionFile
 
+# Generate the UI Automation bindings now, so the build carries them and the app never writes them.
+& $python -c "from comtypes.client import GetModule; GetModule('UIAutomationCore.dll')"
 & $python -m PyInstaller --noconfirm --clean --console --noupx `
   --name opensky-engine `
   --distpath "$root\dist" `
@@ -45,16 +47,16 @@ VSVersionInfo(
   --version-file $versionFile `
   --collect-submodules pynput `
   --collect-submodules keyring `
+  --collect-submodules comtypes `
   --collect-submodules opensky `
   --collect-all faster_whisper `
+  --collect-all onnx_asr `
   --collect-all ctranslate2 `
   --collect-all onnxruntime `
   --collect-all sounddevice `
   --collect-data _sounddevice_data `
   --hidden-import pyscreeze --hidden-import pygetwindow --hidden-import pymsgbox --hidden-import pytweening `
   --exclude-module tkinter `
-  --exclude-module PySide6 `
-  --exclude-module opensky.ui `
   "$root\packaging\launcher.py"
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 

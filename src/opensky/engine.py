@@ -425,6 +425,7 @@ class Engine:
     def new_chat(self, _msg: dict) -> None:
         if not self.running and self.agent is not None:
             self.agent.reset()
+            self.prewarm()
 
     # -- called by the agent thread --------------------------------------------
 
@@ -456,8 +457,9 @@ COMMANDS: dict[str, Callable[[Engine, dict], Any]] = {
 
 
 def _wire_voice(engine: Engine) -> None:
-    """Microphone plus the fastest transcriber available: Whisper on this PC, else the provider's API."""
-    from opensky import voice
+    """Microphone plus the best transcriber available: Parakeet on this PC, Whisper on this PC while
+    Parakeet downloads, else the provider's API."""
+    from opensky import parakeet, voice
 
     if not voice.available():
         return
@@ -472,7 +474,22 @@ def _wire_voice(engine: Engine) -> None:
             return voice.transcribe(make_stt_client(engine.cfg), engine.cfg.stt_model, wav)
 
         engine.transcribe = cloud
+    if engine.cfg.speech_model == "parakeet" and parakeet.runtime_available():  # takes over once it is ready
+        threading.Thread(target=_quietly, args=(lambda: _use_parakeet(engine),), daemon=True).start()
     engine.recorder = voice.Recorder()
+
+
+def _use_parakeet(engine: Engine) -> None:
+    """Fetch Parakeet if it is missing, load it, and take over from Whisper for the next sentence."""
+    from opensky import parakeet
+
+    if not parakeet.installed():
+        log.info("fetching the Parakeet speech model (about 670 MB, once)")
+        parakeet.install()
+    model = parakeet.Parakeet()
+    model.warm()
+    engine.transcribe = model.transcribe
+    log.info("speech to text: %s", model.name)
 
 
 def _quietly(fn: Callable[[], Any]) -> None:
@@ -525,9 +542,12 @@ def _stdout_emitter() -> Emit:
 
 def serve() -> int:
     """Run the engine on stdin/stdout until the shell closes stdin."""
+    from opensky import commands
     from opensky import context as ctx
     from opensky.actions import Executor
     from opensky.agent import Agent
+    from opensky import elements, safety
+    from opensky.elements import make_reader
     from opensky.llm import make_client
     from opensky.logs import setup_logging
     from opensky.monitor import InputMonitor
@@ -540,7 +560,8 @@ def serve() -> int:
     emit = _stdout_emitter()
     cfg = load_config()
     executor = Executor(cfg.mouse_speed)
-    toolbox = ToolBox(executor, capture=lambda: capture(cfg.screenshot_max_width, cfg.grid), overlay=JsonOverlay(emit))
+    toolbox = ToolBox(executor, capture=lambda: capture(cfg.screenshot_max_width, cfg.grid), overlay=JsonOverlay(emit),
+                      reader=make_reader())
 
     def make_agent(engine: Engine) -> Agent:
         _, model, _ = engine.cfg.resolve()
@@ -565,10 +586,10 @@ def serve() -> int:
         return agent
 
     engine = Engine(cfg, emit, make_agent)
+    recall = commands.Recall()
 
     def quick(text: str) -> str | None:
         """Open an app, or run an everyday command, at once and without the model."""
-        from opensky import commands
         from opensky.apps import quick_open
 
         hit = quick_open(text)
@@ -580,15 +601,40 @@ def serve() -> int:
             except Exception as e:
                 return f"Could not open {name}: {e}"
             return f"Opened {name}."
-        command = None if engine.cfg.confirm_all_actions else commands.parse(text)
-        if command is None:
+        if engine.cfg.confirm_all_actions:
             return None
+        command = recall.parse(text, time.monotonic())
+        if command is None:
+            return press_named(text)
         emit({"type": "tool", "text": command.done})
         try:
             commands.run(command, executor)
         except Exception as e:
             return f"Could not do that: {e}"
         return command.done
+
+    def press_named(text: str) -> str | None:
+        """"Click Save", "open the File menu": press the one control on screen with that name, without the model."""
+        if toolbox.reader is None or elements.SAID.match(text.strip()) is None:
+            return None
+        screen, handle = elements.primary_screen(), engine.context.get("handle")
+        try:  # the app in front; when that is OpenSky's own bar, the app it was summoned over
+            listed = toolbox.reader.read(screen) or (toolbox.reader.read(screen, handle) if handle else [])
+            el = elements.match(text, listed)
+        except Exception:
+            log.warning("could not read the controls on screen", exc_info=True)
+            return None
+        if el is None or safety.risky_control(elements.describe(el)):  # the model decides, and asks first
+            return None
+        emit({"type": "tool", "text": f"press {elements.describe(el)}"})
+        x, y = el.center
+        toolbox.overlay.pulse(x, y)
+        try:
+            if toolbox.reader.press(el) is None:
+                executor.click(x, y)
+        except Exception as e:
+            return f"Could not press {el.name}: {e}"
+        return f"Pressed {el.name}."
 
     engine.quick = quick
     _wire_voice(engine)
