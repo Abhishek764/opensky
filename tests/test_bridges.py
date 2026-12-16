@@ -13,9 +13,8 @@ from opensky.tools import ToolBox
 class FakeCli:
     """Stands in for a vendor CLI: records what it was given, prints scripted replies."""
 
-    def __init__(self, replies, to_file=False):
+    def __init__(self, replies):
         self.replies = list(replies)
-        self.to_file = to_file
         self.seen = []
 
     def __call__(self, argv, stdin, cwd: Path):
@@ -25,15 +24,11 @@ class FakeCli:
             "prompt": (cwd / "prompt.txt").read_text(encoding="utf-8"),
             "image_bytes": Path(images[0]).read_bytes()[:3] if images else None,
         })
-        text = self.replies.pop(0)
-        if self.to_file:
-            (cwd / "reply.txt").write_text(text, encoding="utf-8")
-            return "progress noise the agent must ignore"
-        return text
+        return self.replies.pop(0)
 
 
-def run_agent(backend_name, replies, executor, to_file=False):
-    cli = FakeCli(replies, to_file=to_file)
+def run_agent(backend_name, replies, executor):
+    cli = FakeCli(replies)
     time = FakeTime()
     box = ToolBox(executor, capture=make_shot, sleep=time.sleep, clock=time.clock)
     agent = Agent(CliClient(BACKENDS[backend_name], run=cli), None, box)
@@ -51,11 +46,6 @@ def test_cli_model_drives_the_agent(executor):
     assert "open the compose window" in first["prompt"]
     assert "- click:" in first["prompt"]
     assert "YOU CALLED: click" in cli.seen[1]["prompt"]  # the next turn sees what it did
-
-
-def test_reply_read_from_output_file(executor):
-    answer, _ = run_agent("chatgpt", [json.dumps({"say": "Nothing to do.", "calls": []})], executor, to_file=True)
-    assert answer == "Nothing to do."
 
 
 def test_json_wrapped_in_prose_or_fences(executor):

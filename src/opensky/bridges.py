@@ -67,29 +67,11 @@ class CliBackend:
     exe: str
     default_model: str | None
     sign_in: str  # what the user runs once, in a terminal
-    argv: Callable[["CliBackend", Path, Path, str | None], list[str]]
-    reads_output_file: bool = False
-    client: Callable[["CliBackend"], Any] | None = None  # a faster client than one CLI run per step
+    argv: Callable[["CliBackend", Path, Path, str | None], list[str]] | None = None  # one CLI run per step
+    client: Callable[["CliBackend"], Any] | None = None  # or a faster client that keeps the CLI running
 
     def path(self) -> str | None:
         return shutil.which(self.exe)
-
-
-def _codex_argv(b: CliBackend, work: Path, image: Path | None, model: str | None) -> list[str]:
-    (work / "schema.json").write_text(json.dumps(REPLY_SCHEMA), encoding="utf-8")
-    # Codex is a whole coding agent; switch off what a one-shot screen question never uses.
-    # Skill discovery alone cost ~9 s a call (measured: 19 s -> 10 s for a one-word reply).
-    lean = ["--ignore-user-config", "--ignore-rules", "--enable", "skip_host_skill_discovery"]
-    for feature in ("skill_search", "apps", "plugins", "hooks", "shell_snapshot", "computer_use", "browser_use"):
-        lean += ["--disable", feature]
-    argv = [b.path() or b.exe, "exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only",
-            "--color", "never", *lean, "-c", "model_reasoning_effort=low",
-            "--output-schema", str(work / "schema.json"), "-o", str(work / "reply.txt")]
-    if model:
-        argv += ["-m", model]
-    if image:
-        argv += ["-i", str(image)]
-    return argv + ["-"]  # prompt on stdin
 
 
 def _opencode_argv(b: CliBackend, work: Path, image: Path | None, model: str | None) -> list[str]:
@@ -116,8 +98,7 @@ def _warm_codex(b: CliBackend):
 BACKENDS: dict[str, CliBackend] = {
     b.name: b
     for b in (
-        CliBackend("chatgpt", "ChatGPT plan (Codex CLI)", "codex", None, "codex login", _codex_argv,
-                   reads_output_file=True, client=_warm_codex),
+        CliBackend("chatgpt", "ChatGPT plan (Codex CLI)", "codex", None, "codex login", client=_warm_codex),
         CliBackend("opencode", "OpenCode (its Go plan or your providers)", "opencode", None,
                    "opencode auth login", _opencode_argv),
         CliBackend("gemini-cli", "Google account (Gemini CLI)", "gemini", None, "gemini  (sign in with Google once)",
@@ -314,6 +295,5 @@ class CliClient:
                 image = work / "screen.jpg"
                 image.write_bytes(screen)
             argv = self.backend.argv(self.backend, work, image, model or self.backend.default_model)
-            out = self.run(argv, prompt, work)
-            reply = (work / "reply.txt").read_text(encoding="utf-8") if self.backend.reads_output_file else out
+            reply = self.run(argv, prompt, work)
         return SimpleNamespace(choices=[SimpleNamespace(message=parse_reply(reply))])
