@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sys
 import threading
 from dataclasses import dataclass, field
@@ -104,6 +105,25 @@ def lines(elements: list[Element], shot) -> str:
     return "\n".join(rows)
 
 
+SAID = re.compile(r"^(?:please\s+)?(?:click|press|tap|hit|select|choose|open|go to|switch to)(?:\s+on)?(?:\s+the)?\s+"
+                  r"(?P<name>.+?)(?:\s+(?:button|link|tab|menu|menu item|item|option|checkbox|box))?[\s.!]*$", re.I)
+SHORTCUT = re.compile(r"\s*\([^)]*\)\s*$")  # "Go Back (Alt+LeftArrow)": the part in brackets is not its name
+
+
+def _plain(name: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", SHORTCUT.sub("", name).lower()).split())
+
+
+def match(said: str, elements: list[Element]) -> Element | None:
+    """The one enabled control a request like "click Save" or "open the File menu" names, if exactly one."""
+    m = SAID.match(said.strip())
+    if not m:
+        return None
+    name = _plain(m["name"])
+    found = {el.center: el for el in elements if el.enabled and el.name and _plain(el.name) == name}
+    return next(iter(found.values())) if len(found) == 1 else None
+
+
 def describe(el: Element) -> str:
     return f'{el.role} "{el.name}"' if el.name else el.role
 
@@ -149,10 +169,11 @@ class Reader:
             local.cache.TreeFilter = local.uia.ControlViewCondition
         return local.uia, local.cache
 
-    def read(self, screen: tuple[int, int, int, int]) -> list[Element]:
+    def read(self, screen: tuple[int, int, int, int], hwnd: int | None = None) -> list[Element]:
+        """The controls of window `hwnd`, or of the foreground window."""
         import ctypes
 
-        hwnd = ctypes.windll.user32.GetForegroundWindow()
+        hwnd = hwnd or ctypes.windll.user32.GetForegroundWindow()
         if not hwnd:
             return []
         pid = ctypes.c_ulong()
@@ -233,6 +254,14 @@ def _within(fn, seconds: float) -> None:
     worker.join(seconds)
     if errors:
         raise errors[0]
+
+
+def primary_screen() -> tuple[int, int, int, int]:
+    """The primary display in physical pixels, as the screenshots show it."""
+    import ctypes
+
+    metrics = ctypes.windll.user32.GetSystemMetrics
+    return 0, 0, metrics(0), metrics(1)
 
 
 def make_reader() -> Reader | None:

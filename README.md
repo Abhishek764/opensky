@@ -148,7 +148,11 @@ out", "scroll down", "go back", "new tab", "close the tab", "copy", "paste",
 "find on this page", and "write ..." or "type ..." to type words where the
 cursor is ("write who are you"). Within 15 seconds of a scroll, zoom, volume or
 tab command, "again", "more" or "keep going" repeats it and "a little more"
-scrolls half as far. "Open Chrome" and other apps work the same way. Anything else goes to
+scrolls half as far. On Windows, a request that names one control on screen, such as
+"click Save", "open the File menu" or "go to the Inbox tab", presses that
+control directly: 80 to 150 ms from the request to the press (measured on
+Notepad). If no control or more than one has that name, or the name says it
+sends, pays or deletes, the model handles it. "Open Chrome" and other apps work the same way. Anything else goes to
 the model, which takes about 4 to 5 seconds a step on the ChatGPT plan. When
 the model knows its actions finish the job (a shortcut, an app, some typing) it
 says so in the same reply, and OpenSky stops there instead of spending another

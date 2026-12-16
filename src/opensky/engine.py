@@ -528,6 +528,7 @@ def serve() -> int:
     from opensky import context as ctx
     from opensky.actions import Executor
     from opensky.agent import Agent
+    from opensky import elements, safety
     from opensky.elements import make_reader
     from opensky.llm import make_client
     from opensky.logs import setup_logging
@@ -582,15 +583,40 @@ def serve() -> int:
             except Exception as e:
                 return f"Could not open {name}: {e}"
             return f"Opened {name}."
-        command = None if engine.cfg.confirm_all_actions else recall.parse(text, time.monotonic())
-        if command is None:
+        if engine.cfg.confirm_all_actions:
             return None
+        command = recall.parse(text, time.monotonic())
+        if command is None:
+            return press_named(text)
         emit({"type": "tool", "text": command.done})
         try:
             commands.run(command, executor)
         except Exception as e:
             return f"Could not do that: {e}"
         return command.done
+
+    def press_named(text: str) -> str | None:
+        """"Click Save", "open the File menu": press the one control on screen with that name, without the model."""
+        if toolbox.reader is None or elements.SAID.match(text.strip()) is None:
+            return None
+        screen, handle = elements.primary_screen(), engine.context.get("handle")
+        try:  # the app in front; when that is OpenSky's own bar, the app it was summoned over
+            listed = toolbox.reader.read(screen) or (toolbox.reader.read(screen, handle) if handle else [])
+            el = elements.match(text, listed)
+        except Exception:
+            log.warning("could not read the controls on screen", exc_info=True)
+            return None
+        if el is None or safety.risky_control(elements.describe(el)):  # the model decides, and asks first
+            return None
+        emit({"type": "tool", "text": f"press {elements.describe(el)}"})
+        x, y = el.center
+        toolbox.overlay.pulse(x, y)
+        try:
+            if toolbox.reader.press(el) is None:
+                executor.click(x, y)
+        except Exception as e:
+            return f"Could not press {el.name}: {e}"
+        return f"Pressed {el.name}."
 
     engine.quick = quick
     _wire_voice(engine)

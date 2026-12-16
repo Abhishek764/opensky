@@ -31,6 +31,10 @@ _RISKY_CONTROL = re.compile(r"\b(?:send|delete|remove|erase|discard|pay|buy|purc
                             r"transfer|uninstall|reset|sign out|log out)\b", re.I)
 
 
+def risky_control(control: str) -> bool:
+    return bool(_RISKY_CONTROL.search(control))
+
+
 def is_action(name: str) -> bool:
     return name in ACTION_TOOLS
 
@@ -41,7 +45,7 @@ def needs_review(name: str, args: dict, confirm_all: bool = False, control: str 
         return False
     if confirm_all or args.get("sensitive"):
         return True
-    if name == "press" and control and _RISKY_CONTROL.search(control):
+    if name == "press" and control and risky_control(control):
         return True
     if name == "press_keys":
         keys = set(normalize_keys(list(args.get("keys", []))))

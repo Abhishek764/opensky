@@ -1,4 +1,4 @@
-from opensky.elements import Element, Node, flatten, lines
+from opensky.elements import Element, Node, flatten, lines, match
 from opensky.screen import Screenshot
 from PIL import Image
 
@@ -40,3 +40,23 @@ def test_lines_give_each_control_in_screenshot_pixels():
     shot = Screenshot(Image.new("RGB", (960, 540)), scale=2.0, left=0, top=0)
     elements = [Element("button", "Send", True, (800, 600, 840, 640)), Element("field", "", False, (0, 0, 100, 20))]
     assert lines(elements, shot) == '#1 button "Send" @410,310\n#2 field @25,5 (disabled)'
+
+
+LISTED = [Element("menuitem", "File", True, (0, 0, 40, 20)), Element("button", "Go Back (Alt+LeftArrow)", True, (50, 0, 70, 20)),
+          Element("button", "Save", False, (80, 0, 100, 20)), Element("tab", "Inbox", True, (0, 40, 60, 60)),
+          Element("button", "Toggle Chat", True, (110, 0, 130, 20)), Element("button", "Toggle Chat", True, (110, 0, 130, 20)),
+          Element("button", "Reply", True, (0, 80, 40, 100)), Element("button", "Reply", True, (0, 200, 40, 220))]
+
+
+def test_a_request_that_names_one_control_finds_it():
+    assert match("Open the File menu.", LISTED).name == "File"
+    assert match("click go back", LISTED).name.startswith("Go Back")
+    assert match("go to the inbox tab", LISTED).name == "Inbox"
+    assert match("press Toggle Chat", LISTED).name == "Toggle Chat"  # the same control listed twice
+
+
+def test_anything_unclear_is_left_to_the_model():
+    assert match("click save", LISTED) is None  # disabled
+    assert match("click reply", LISTED) is None  # two different Reply buttons
+    assert match("click the blue thing", LISTED) is None
+    assert match("open chrome and search for cats", LISTED) is None
