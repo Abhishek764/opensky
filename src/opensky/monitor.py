@@ -83,6 +83,7 @@ class InputMonitor:
         try:
             yield
         finally:
+            self._last_esc = 0.0  # an Esc that answered the review is not the first of two
             if was_armed:
                 self.arm()
 

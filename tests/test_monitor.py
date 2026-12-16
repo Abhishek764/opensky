@@ -77,6 +77,16 @@ def test_a_review_is_not_a_takeover_and_esc_twice_stops_the_task_after_it():
     assert [kind for kind, _ in events] == ["stop"]
 
 
+def test_the_esc_that_denies_a_review_is_not_the_first_of_two():
+    monitor, events = watching()
+    with monitor.paused():
+        monitor._on_press(ESC, False)  # Esc is Deny in the bar
+    monitor._on_press(ESC, False)
+    assert events == []
+    monitor._on_press(ESC, False)
+    assert [kind for kind, _ in events] == ["stop"]
+
+
 def test_pausing_does_not_start_watching_when_no_task_runs():
     monitor, _ = watching()
     monitor.disarm()
