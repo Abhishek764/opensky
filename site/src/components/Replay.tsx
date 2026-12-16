@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { asset } from '../links'
 import Wind from './Wind'
+import { CAPTURES } from '../captures'
 
-// The OpenSky settings dialog as captured, in its own pixels.
-const DIALOG = { w: 520, h: 290 }
-const KEY_FIELD = { x: 87, y: 107, w: 422, h: 26 }
-const SAVE = { x: 341, y: 253, w: 81, h: 26 }
+const DIALOG = { w: CAPTURES.settings.width, h: CAPTURES.settings.height }
+const KEY_FIELD = CAPTURES.settings.key
+const SAVE = CAPTURES.settings.save
+const ASK = CAPTURES['bar-ask']
 
 const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(2)}%`
 
@@ -78,17 +79,17 @@ export default function Replay({ play = true, label = 'Paste it here', id, sky =
           className="replay__bar"
           data-motion
           src={asset('captures/bar-ask.png')}
-          width={680}
-          height={84}
-          alt="The OpenSky command bar with the question typed in: Where do I paste my API key?"
+          width={ASK.width}
+          height={ASK.height}
+          alt="The OpenSky bar with the question it heard: Where do I paste my API key?"
         />
 
-        <div className="replay__dialog">
+        <div className="replay__dialog" style={{ aspectRatio: `${DIALOG.w} / ${DIALOG.h}` }}>
           <img
             src={asset('captures/settings.png')}
             width={DIALOG.w}
             height={DIALOG.h}
-            alt="OpenSky settings: provider, model, endpoint, API key and cursor speed"
+            alt="OpenSky settings with OpenAI picked: API key, model and Fetch models"
           />
           <span
             className="replay__ring"

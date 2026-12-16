@@ -2,6 +2,7 @@ import BlurText from './components/reactbits/BlurText'
 import Modes from './components/Modes'
 import Replay from './components/Replay'
 import Wind from './components/Wind'
+import { CAPTURES } from './captures'
 import { asset, INSTALLER, RELEASE, REPO } from './links'
 
 function Nav() {
@@ -189,7 +190,7 @@ function Close() {
         </div>
         <div className="close__side">
           <figure className="close__shot" data-kind="product">
-            <img src={asset('captures/bar-sorted.png')} width={680} height={128} alt="The OpenSky bar reporting: Done. 214 files moved into Documents, Images, Installers and Archives." loading="lazy" />
+            <img src={asset('captures/bar-sorted.png')} width={CAPTURES['bar-sorted'].width} height={CAPTURES['bar-sorted'].height} alt="The OpenSky bar reporting: Done. 214 files moved into Documents, Images, Installers and Archives." loading="lazy" />
           </figure>
           <div className="close__code">
             <p className="meta">Or run it from source, with Python 3.10 or newer:</p>

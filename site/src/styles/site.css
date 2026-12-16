@@ -81,7 +81,7 @@ h1, h2 { font-weight: var(--display-weight); line-height: 1.02; }
 .replay__sky { position: absolute; inset: 0; z-index: 0; }
 .wind { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; }
 .replay__bar { position: absolute; z-index: 4; left: 50%; top: 6%; width: 88%; max-width: 680px; translate: -50% 0; border-radius: var(--radius-product); box-shadow: var(--shadow-card); }
-.replay__dialog { position: absolute; z-index: 3; left: 50%; top: 23%; width: 80%; max-width: 600px; translate: -50% 0; aspect-ratio: 520 / 290; border-radius: 8px; overflow: visible; box-shadow: var(--shadow-cast); }
+.replay__dialog { position: absolute; z-index: 3; left: 50%; top: 23%; width: 64%; max-width: 520px; translate: -50% 0; border-radius: 8px; overflow: visible; box-shadow: var(--shadow-cast); }
 .replay__dialog > img { width: 100%; height: 100%; border-radius: 8px; }
 .replay__ring { position: absolute; border: 3px solid var(--color-product); border-radius: var(--radius-inner); }
 .replay__pointer { position: absolute; z-index: 1; width: 0; height: 0; }
