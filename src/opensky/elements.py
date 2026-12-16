@@ -103,7 +103,9 @@ def lines(elements: list[Element], shot, relative: bool = False) -> str:
         x, y = el.center
         sx, sy = round((x - shot.left) / shot.scale * across), round((y - shot.top) / shot.scale * down)
         name = f' "{el.name}"' if el.name else ""
-        rows.append(f"#{n} {el.role}{name} @{sx},{sy}" + ("" if el.enabled else " (disabled)"))
+        # Qwen3-VL copies the way it reads a position: after "@617,978" it calls click with {"x": 617, 978}.
+        at = f'{{"x": {sx}, "y": {sy}}}' if relative else f"@{sx},{sy}"
+        rows.append(f"#{n} {el.role}{name} {at}" + ("" if el.enabled else " (disabled)"))
     return "\n".join(rows)
 
 

@@ -96,7 +96,7 @@ def test_drawing_is_scaled_for_it_too(executor, overlay):
 def test_the_list_of_controls_and_a_click_on_one_agree(executor):
     b = ToolBox(executor, capture=make_shot, sleep=lambda s: None, reader=FakeReader([Element("button", "OK", True, (40, 60, 60, 80))]))
     b.relative = True
-    assert b.observe(b.look()) == '#1 button "OK" @250,700'  # at 50,70 on a 200x100 screen
+    assert b.observe(b.look()) == '#1 button "OK" {"x": 250, "y": 700}'  # at 50,70 on a 200x100 screen
     b.call("click", {"x": 250, "y": 700})
     assert executor.calls == [("click", 50, 70, "left", 1)]
 
