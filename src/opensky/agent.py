@@ -17,6 +17,7 @@ import time
 from types import SimpleNamespace
 from typing import Callable, Iterator
 
+from opensky import elements as uia
 from opensky import safety
 from opensky.tools import APP_START, ToolBox, ToolResult
 
@@ -331,9 +332,11 @@ class Agent:
         except (json.JSONDecodeError, ValueError) as e:
             return ToolResult(f"Error: bad arguments ({e}).", ok=False)
 
-        desc = safety.describe(name, args)
+        el = self.toolbox.element(args)
+        control = uia.describe(el) if el is not None else None
+        desc = safety.describe(name, args, control)
         self.on_event("tool", desc)
-        if safety.needs_review(name, args, self.confirm_all):
+        if safety.needs_review(name, args, self.confirm_all, control):
             self.toolbox.show_target(args)
             if self.confirm is None or not self.confirm(desc):
                 self.on_event("status", "Declined")

@@ -168,3 +168,17 @@ def test_without_a_reader_there_is_no_press_tool(executor):
     b = ToolBox(executor, capture=make_shot, sleep=lambda s: None)
     assert "press" not in {s["function"]["name"] for s in b.schemas()}
     assert b.observe(b.look()) == ""
+
+
+def test_type_into_a_listed_field_focuses_it_first(executor):
+    order = []
+
+    class Reader(FakeReader):
+        def focus(self, el):
+            order.append(("focus", el.name))
+
+    executor.type_text = lambda text: order.append(("type", text))
+    b = ToolBox(executor, capture=make_shot, sleep=lambda s: None, reader=Reader([Element("field", "To", True, (0, 0, 90, 20))]))
+    b.observe(b.look())
+    b.call("type_text", {"element": 1, "text": "sam@example.com"})
+    assert order == [("focus", "To"), ("type", "sam@example.com")]

@@ -81,8 +81,9 @@ SCHEMAS: list[dict] = [
     ),
     _fn(
         "type_text",
-        "Type text into the focused field. Click the field first if it is not focused.",
-        {"text": {"type": "string"}, "sensitive": _SENSITIVE, "reason": _REASON},
+        "Type text into the focused field, or into the listed field `element`.",
+        {"text": {"type": "string"}, "element": {"type": "integer", "description": "a field's number in the list"},
+         "sensitive": _SENSITIVE, "reason": _REASON},
         ["text"],
     ),
     _fn(
@@ -216,8 +217,9 @@ class ToolBox:
 
     def show_target(self, args: dict) -> None:
         """Point at where an action would land, so the user sees it while deciding to allow it."""
+        el = self.element(args)
         try:
-            x, y = self._pt(args)
+            x, y = el.center if el is not None else self._pt(args)
         except (KeyError, TypeError, ValueError):  # no point, or not numbers: nothing to show
             return
         self.overlay.point(x, y, str(args.get("reason", "")))
@@ -270,6 +272,16 @@ class ToolBox:
             return ToolResult("Dragged.", acted=True)
 
         if name == "type_text":
+            if "element" in args:
+                el = self.element(args)
+                if el is None or self.reader is None:
+                    return ToolResult(f"There is no control #{args['element']} in the newest list.", ok=False)
+                try:
+                    self.reader.check(el)
+                except uia.Stale:
+                    return ToolResult(f"Not typed: #{args['element']} changed since the list was made. "
+                                      "Use the new list.", acted=True, ok=False)
+                self.reader.focus(el)
             ex.type_text(str(args["text"]))
             return ToolResult(f"Typed {len(str(args['text']))} characters.", acted=True)
 

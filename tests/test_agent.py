@@ -326,3 +326,27 @@ def test_the_list_of_controls_goes_with_each_screenshot_and_leaves_with_it(execu
     lists = [p["text"] for m in last if isinstance(m.get("content"), list) for p in m["content"]
              if p.get("text", "").startswith("Controls on screen")]
     assert len(lists) == 2 and '#1 button "Send" @10,10' in lists[-1]  # only with the screenshots still kept
+
+
+def test_pressing_a_send_button_waits_for_review_even_unflagged(executor):
+    from opensky.elements import Element
+
+    class Reader:
+        def read(self, screen):
+            return [Element("button", "Send", True, (10, 10, 30, 30)), Element("tab", "Inbox", True, (40, 10, 60, 30))]
+
+        def check(self, el):
+            pass
+
+        def press(self, el):
+            executor.calls.append(("press", el.name))
+            return "invoke"
+
+    client = FakeClient([reply(calls=[tool_call("a", "press", '{"element": 2}'), tool_call("b", "press", '{"element": 1}')]),
+                         reply("ok")])
+    asked = []
+    agent, _ = make_agent(client, executor, confirm=lambda d: asked.append(d) or False)
+    agent.toolbox.reader = Reader()
+    agent.run("open the inbox and send it")
+    assert asked == ['press(element=1) on button "Send"']  # the tab needed no review
+    assert executor.calls == [("press", "Inbox")]

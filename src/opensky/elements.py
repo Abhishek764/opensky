@@ -188,6 +188,9 @@ class Reader:
         if (r.left, r.top, r.right, r.bottom) != el.rect or (el.name and name and name != el.name):
             raise Stale()
 
+    def focus(self, el: Element) -> None:
+        el.live.SetFocus()
+
     def press(self, el: Element) -> str | None:
         """Press the control the way it is meant to be used; None when it has no such way (click it then)."""
         mod = self.mod
@@ -204,7 +207,7 @@ class Reader:
             _within(getattr(control, how), PRESS_TIMEOUT)
             return how.lower()
         if el.role in FIELDS:
-            el.live.SetFocus()
+            self.focus(el)
             return "focus"
         return None
 
