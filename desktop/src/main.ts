@@ -263,8 +263,9 @@ function createTray(): void {
 
 // -- engine events --------------------------------------------------------------
 
-/** The engine speaks physical pixels of the primary display; windows speak DIPs. */
+/** The macOS engine already reports screen points; scale physical pixels on other platforms. */
 function toDip(event: EngineEvent): EngineEvent {
+  if (process.platform === 'darwin') return event;
   const scale = screen.getPrimaryDisplay().scaleFactor;
   const args = { ...(event.args as Record<string, unknown>) };
   for (const key of GEOMETRY_KEYS) if (typeof args[key] === 'number') args[key] = (args[key] as number) / scale;
