@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import sys
 import threading
@@ -45,12 +46,8 @@ KEY_HELP = {
     "groq": "console.groq.com/keys",
     "mistral": "console.mistral.ai/api-keys",
     "together": "api.together.ai/settings/api-keys",
-    "perplexity": "perplexity.ai/settings/api",
-    "deepseek": "platform.deepseek.com/api-keys",
     "fireworks": "fireworks.ai/api-keys",
     "deepinfra": "deepinfra.com/dashboard?tab=api-keys",
-    "huggingface": "huggingface.co/settings/tokens",
-    "sambanova": "cloud.sambanova.ai",
     "github": "github.com/settings/personal-access-tokens",
     "ollama": "No key: run `ollama serve`",
     "lmstudio": "No key: start the local server in LM Studio",
@@ -58,9 +55,7 @@ KEY_HELP = {
 LABELS = {
     "openai": "OpenAI", "anthropic": "Anthropic (Claude)", "gemini": "Google Gemini", "xai": "xAI Grok",
     "groq": "Groq", "mistral": "Mistral", "together": "Together AI", "openrouter": "OpenRouter",
-    "perplexity": "Perplexity", "deepseek": "DeepSeek",
-    "fireworks": "Fireworks AI", "deepinfra": "DeepInfra", "huggingface": "Hugging Face",
-    "sambanova": "SambaNova", "github": "GitHub Models",
+    "fireworks": "Fireworks AI", "deepinfra": "DeepInfra", "github": "GitHub Models",
     "ollama": "Ollama (on this PC)", "lmstudio": "LM Studio (on this PC)",
 }
 def _base_url(value) -> str | None:
@@ -99,6 +94,7 @@ def _speed(value, default: float) -> float:
 
 
 MAX_INSTRUCTIONS = 4000
+PROVIDER_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")  # also a keychain account name and a Settings label
 MIC_STALL_SECONDS = 3.0  # an open microphone sends sound 20 times a second; this long without any, it is gone
 AWAKE_SECONDS = 10  # after "Sky" alone, or the shortcut, the next sentence needs no wake word
 WAKE = re.compile(r"^\s*(?:(?:hey|hi|ok|okay)[\s,]+)?(?:open\s*sky|sky|skye|skai|skies)\b[\s,.!?:;-]*(.*)$", re.I | re.S)
@@ -232,15 +228,10 @@ class Engine:
 
     def save_settings(self, msg: dict) -> dict:
         provider = msg.get("provider")
-        if not provider or not isinstance(provider, str):
-            raise ValueError("provider is required")
+        if not isinstance(provider, str) or not PROVIDER_NAME.fullmatch(provider):
+            raise ValueError(f"provider must be a short lowercase name, got {provider!r}")
         if provider == "stt":
             raise ValueError('"stt" is reserved for speech-to-text credentials')
-        key = (msg.get("api_key") or "").strip()
-        if key and provider not in BACKENDS and not secrets.set_key(provider, key):
-            raise RuntimeError(
-                f"Could not save the key for {provider!r} to your credential store"
-            )
         cfg = self.cfg
         old_microphone = cfg.microphone
         changes = {  # every field is checked before any of them changes
@@ -257,6 +248,9 @@ class Engine:
             "speak_captions": bool(msg.get("speak_captions", cfg.speak_captions)),
             "speaker_voice": _voice(msg.get("speaker_voice", cfg.speaker_voice), cfg.speaker_voice),
         }
+        key = (msg.get("api_key") or "").strip()
+        if key and provider not in BACKENDS and not secrets.set_key(provider, key):
+            raise RuntimeError(f"Could not save the key for {provider!r} to your credential store")
         for name, value in changes.items():
             setattr(cfg, name, value)
         if self.speaker is not None:
@@ -294,23 +288,18 @@ class Engine:
         if provider in BACKENDS:
             return []
         explicit = _base_url(msg.get("base_url"))
+        active = provider == self.cfg.provider
         if explicit:
             base = explicit
-        elif provider == self.cfg.provider:
-            # the active provider's own endpoint, never another provider's
-            base = self.cfg.base_url or ""
-        elif provider in PRESETS:
-            base = PRESETS[provider][0]
+        elif active and self.cfg.base_url:  # the active provider's own endpoint, never another provider's
+            base = self.cfg.base_url
         else:
-            base = ""
+            base = PRESETS[provider][0] if provider in PRESETS else ""
         if not base:
             return []
-        key = (
-            (msg.get("api_key") or "").strip()
-            or os.environ.get("OPENSKY_API_KEY")
-            or secrets.get_key(provider)
-            or ""
-        )
+        # OPENSKY_API_KEY belongs to the active provider: it never goes to an endpoint typed into the request.
+        env = os.environ.get("OPENSKY_API_KEY") if active and not explicit else None
+        key = (msg.get("api_key") or "").strip() or env or secrets.get_key(provider) or ""
         return list_models(base, key)
 
     def list_microphones(self, _msg: dict) -> list[str]:

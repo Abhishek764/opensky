@@ -206,12 +206,8 @@ API, so any model with **vision and tool calling** works.
 | Mistral | `mistral` | `MISTRAL_API_KEY` | default `mistral-medium-latest` |
 | Together AI | `together` | `TOGETHER_API_KEY` | open-weight vision models |
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | hundreds of models behind one key |
-| Perplexity | `perplexity` | `PERPLEXITY_API_KEY` | default `sonar-pro` |
-| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | default `deepseek-chat` |
-| Fireworks AI | `fireworks` | `FIREWORKS_API_KEY` | open-weight models |
-| DeepInfra | `deepinfra` | `DEEPINFRA_API_KEY` | open-weight models |
-| Hugging Face | `huggingface` | `HF_TOKEN` | router endpoints |
-| SambaNova | `sambanova` | `SAMBANOVA_API_KEY` | default `Meta-Llama-4-Maverick-17B-128E-Instruct` |
+| Fireworks AI | `fireworks` | `FIREWORKS_API_KEY` | default Llama 4 Maverick |
+| DeepInfra | `deepinfra` | `DEEPINFRA_API_KEY` | default Llama 4 Maverick |
 | GitHub Models | `github` | `GITHUB_TOKEN` | default `openai/gpt-4.1` |
 | Ollama | `ollama` | none | local; default `qwen3-vl:8b-instruct`. Pick one that lists both *vision* and *tools* |
 | LM Studio | `lmstudio` | none | local |

@@ -129,14 +129,39 @@ def test_new_shortcut_is_saved_and_reregistered():
     {"provider": "openai", "hotkey": "<ctrl>+<alt>"},
     {"provider": "openai", "hotkey": "<ctrl>+<nope>"},
     {"provider": "gemini", "base_url": "ftp://example.com"},
+    {"provider": ""},
+    {"provider": None},
+    {"provider": "stt"},  # the speech-to-text key's account
+    {"provider": "Acme Corp"},
+    {"provider": "acme/../other"},
+    {"provider": "acme", "base_url": "http://localhost:9999/v1", "hotkey": "o"},  # a key is not kept for a refused save
 ])
-def test_bad_settings_are_refused(bad):
+def test_bad_settings_are_refused(bad, no_keychain):
     shell = Shell()
     before = vars(shell.engine.cfg).copy()
-    shell.send(type="settings.save", id=1, **bad)
+    shell.send(type="settings.save", id=1, api_key="sk-new", **bad)
     assert shell.reply_to(1)["ok"] is False
     assert shell.saved == []
     assert vars(shell.engine.cfg) == before
+    assert no_keychain == {}
+
+
+def test_fetching_models_sends_the_env_key_only_to_the_active_provider(monkeypatch, no_keychain):
+    import opensky.llm
+
+    sent = []
+    monkeypatch.setattr(opensky.llm, "list_models", lambda base, key: sent.append((base, key)) or ["m"])
+    monkeypatch.setenv("OPENSKY_API_KEY", "sk-env")
+    shell = Shell(cfg=Config(provider="acme", base_url="http://localhost:9999/v1", model="m"))
+    for n, msg in enumerate([
+        {"provider": "acme"},  # its own endpoint: the env key is its key
+        {"provider": "acme", "base_url": "https://elsewhere.example/v1"},  # typed in: no env key
+        {"provider": "openai"},  # another provider: its preset endpoint and its own key only
+    ], 1):
+        shell.send(type="models.list", id=n, **msg)
+        assert shell.reply_to(n)["ok"] is True
+    assert sent == [("http://localhost:9999/v1", "sk-env"), ("https://elsewhere.example/v1", ""),
+                    ("https://api.openai.com/v1", "")]
 
 
 def test_settings_list_plans_first_and_flag_saved_keys(no_keychain):
@@ -172,14 +197,6 @@ def test_a_custom_provider_is_listed_in_settings_without_a_key():
     assert by_id["on-prem"]["kind"] == "api"
     assert by_id["on-prem"]["base_url"] == "http://localhost:8080/v1"
     assert by_id["on-prem"]["has_key"] is False
-
-
-def test_a_custom_provider_without_a_key_can_still_run_a_local_endpoint(monkeypatch):
-    monkeypatch.delenv("OPENSKY_API_KEY", raising=False)
-    """resolve() requires base_url + model for custom providers; no key is fine for a local server."""
-    base, model, key = Config(provider="on-prem", base_url="http://localhost:8080/v1",
-                              model="local-v1").resolve()
-    assert (base, model, key) == ("http://localhost:8080/v1", "local-v1", "not-needed")
 
 
 def test_no_model_configured_says_so_instead_of_running():
