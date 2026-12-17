@@ -28,6 +28,7 @@ from opensky import __version__, secrets
 from opensky.bridges import BACKENDS
 from opensky.config import PRESETS, Config, load_config, save_config
 from opensky.logs import private
+from opensky.speech import VOICES, closing_caption
 
 log = logging.getLogger("opensky.engine")
 
@@ -100,6 +101,12 @@ QUIT = re.compile(r"^\s*(?:(?:hey|hi|ok|okay)[\s,]+)?(?:"
                   r")[\s.!]*$", re.I)
 
 
+def _voice(value, current: str) -> str:
+    if value not in (*VOICES, current):  # current: one set by hand in the config file
+        raise ValueError(f"unknown voice {value!r}")
+    return value
+
+
 def _instructions(value) -> str:
     text = str(value or "").strip()
     if len(text) > MAX_INSTRUCTIONS:
@@ -108,7 +115,7 @@ def _instructions(value) -> str:
 
 
 SETTABLE = ("provider", "model", "base_url", "mouse_speed", "confirm_all_actions", "grab_selection", "wake_word",
-            "instructions", "microphone")
+            "instructions", "microphone", "speak_captions", "speaker_voice")
 
 
 def providers() -> list[dict]:
@@ -145,6 +152,8 @@ class Engine:
     on_saved: Callable[[Config], Any] = lambda cfg: None  # e.g. re-register the hotkey
     quick: Callable[[str], str | None] = lambda text: None  # answers simple commands without the model
     recorder: Any = None  # voice.Recorder, or None when there is no microphone support
+    speaker: Any = None  # speech.Speaker, or None when the speak extra is not installed
+    captions: list[str] = field(default_factory=list)  # spoken so far in this task
     transcribe: Callable[[bytes], str] | None = None
     recording: bool = False
     awake_until: float = 0.0  # until then a sentence needs no wake word
@@ -189,6 +198,8 @@ class Engine:
         kind = kinds.get(kind, kind)
         if kind:
             self.emit({"type": kind, "text": text})
+        if kind == "say":
+            self.speak(text)
 
     # -- commands ----------------------------------------------------------------
 
@@ -198,6 +209,7 @@ class Engine:
 
     def get_settings(self, _msg: dict) -> dict:
         return {"config": {k: getattr(self.cfg, k) for k in SETTABLE}, "hotkey": self.cfg.hotkey, "providers": providers(),
+                "can_speak": self.speaker is not None, "voices": list(VOICES),
                 "ready": is_ready(self.cfg)}
 
     def save_settings(self, msg: dict) -> dict:
@@ -217,9 +229,15 @@ class Engine:
             "wake_word": bool(msg.get("wake_word", cfg.wake_word)),
             "instructions": _instructions(msg.get("instructions", cfg.instructions)),
             "microphone": str(msg.get("microphone", cfg.microphone) or "").strip(),
+            "speak_captions": bool(msg.get("speak_captions", cfg.speak_captions)),
+            "speaker_voice": _voice(msg.get("speaker_voice", cfg.speaker_voice), cfg.speaker_voice),
         }
         for name, value in changes.items():
             setattr(cfg, name, value)
+        if self.speaker is not None:
+            self.speaker.voice = cfg.speaker_voice
+            if not cfg.speak_captions:
+                self.hush()
         key = (msg.get("api_key") or "").strip()
         if key and provider in PRESETS:
             secrets.set_key(provider, key)
@@ -273,6 +291,7 @@ class Engine:
         text = str(msg.get("text", "")).strip()
         if not text:
             return
+        self.hush()
         if self.running:  # said or typed mid-task: it steers the task under way
             self.agent.steer(text)
             self.emit({"type": "status", "text": "Got it"})
@@ -294,21 +313,48 @@ class Engine:
         threading.Thread(target=self._work, args=(text, context), daemon=True).start()
 
     def _work(self, text: str, context: dict) -> None:
-        started = time.monotonic()
+        started, failed, agent = time.monotonic(), False, self.agent
+        self.captions = []
         log.info("task: %s", private(text))
         try:
             answer = self.agent.run(text, context)
         except Exception as e:
             log.exception("task failed")
-            answer = f"Something went wrong: {e}"
+            answer, failed = f"Something went wrong: {e}", True
         log.info("answer after %.1f s: %s", time.monotonic() - started, private(answer))
         self.running = False
         self.emit({"type": "working", "on": False})
         self.emit({"type": "finished", "answer": answer})
+        if self.speaks and not failed and not self.running and not agent.stop_event.is_set():
+            last = closing_caption(answer, self.captions)
+            if last:
+                self.emit({"type": "overlay", "op": "say", "args": {"text": last}})
+                self.speak(last)
+
+    @property
+    def speaks(self) -> bool:
+        return self.speaker is not None and self.cfg.speak_captions
+
+    def speak(self, caption: str) -> None:
+        stopped = self.agent is not None and self.agent.stop_event.is_set()
+        if self.speaks and not stopped:
+            self.captions.append(caption)
+            self.speaker.say(caption)
+
+    def preview_voice(self, msg: dict) -> None:
+        """The user picks a voice in Settings: let them hear it, saved or not."""
+        voice = _voice(msg.get("voice"), self.cfg.speaker_voice)
+        if self.speaker is not None:
+            self.speaker.preview(voice, lambda state: self.emit({"type": "preview", "voice": voice, "state": state}))
+
+    def hush(self, _msg: dict | None = None) -> None:
+        if self.speaker is not None:
+            self.speaker.hush()
 
     def stop(self, msg: dict) -> None:
         if not self.running or self.agent is None:
             return
+        self.hush()
         self.agent.stop()
         self._confirm_ok = False
         self._confirm.set()
@@ -320,6 +366,7 @@ class Engine:
 
     def voice_start(self, _msg: dict) -> None:
         """The mic button or the shortcut: listen, and take the next sentence as meant for OpenSky."""
+        self.hush()
         self.wake()
         self.listen()
 
@@ -373,6 +420,7 @@ class Engine:
             self._voice_stop(msg)
 
     def _voice_stop(self, msg: dict) -> None:
+        self.hush()
         self.muted = True
         self.early = None
         if not self.recording:
@@ -452,6 +500,7 @@ class Engine:
     def quit(self) -> None:
         """The user said to close OpenSky: stop work, close the microphone, and tell the app to quit."""
         self.stop({"why": "Closing"})
+        self.hush()
         self.muted = True
         self._end_listening()
         self.emit({"type": "quit"})
@@ -488,6 +537,8 @@ COMMANDS: dict[str, Callable[[Engine, dict], Any]] = {
     "chat.new": Engine.new_chat,
     "voice.start": Engine.voice_start,
     "voice.stop": Engine.voice_stop,
+    "voice.preview": Engine.preview_voice,
+    "voice.hush": Engine.hush,
 }
 
 
@@ -512,6 +563,8 @@ def _wire_voice(engine: Engine) -> None:
     if engine.cfg.speech_model == "parakeet" and parakeet.runtime_available():  # takes over once it is ready
         threading.Thread(target=_quietly, args=(lambda: _use_parakeet(engine),), daemon=True).start()
     engine.recorder = voice.Recorder(engine.cfg.microphone)
+    if engine.speaker is not None:
+        engine.recorder.deaf = lambda: engine.speaker.speaking
 
 
 def _use_parakeet(engine: Engine) -> None:
@@ -537,8 +590,9 @@ def _quietly(fn: Callable[[], Any]) -> None:
 class JsonOverlay:
     """The overlay as the agent sees it; every call becomes an event for the shell to draw."""
 
-    def __init__(self, emit: Emit) -> None:
+    def __init__(self, emit: Emit, on_say: Callable[[str], None] = lambda text: None) -> None:
         self.emit = emit
+        self.on_say = on_say
 
     def _send(self, op: str, **args) -> None:
         self.emit({"type": "overlay", "op": op, "args": args})
@@ -551,6 +605,7 @@ class JsonOverlay:
 
     def say(self, text):
         self._send("say", text=text)
+        self.on_say(text)
 
     def clear(self):
         self._send("clear")
@@ -587,6 +642,7 @@ def serve() -> int:
     from opensky.logs import setup_logging
     from opensky.monitor import InputMonitor
     from opensky.screen import capture, enable_dpi_awareness
+    from opensky.speech import make_speaker
     from opensky.tools import ToolBox
 
     setup_logging()
@@ -596,7 +652,7 @@ def serve() -> int:
     cfg = load_config()
     executor = Executor(cfg.mouse_speed)
     toolbox = ToolBox(executor, capture=lambda: capture(cfg.screenshot_max_width, cfg.grid and not toolbox.relative),
-                      overlay=JsonOverlay(emit), reader=make_reader())
+                      overlay=JsonOverlay(emit, on_say=lambda text: engine.speak(text)), reader=make_reader())
 
     def make_agent(engine: Engine) -> Agent:
         _, model, _ = engine.cfg.resolve()
@@ -671,6 +727,7 @@ def serve() -> int:
         return f"Pressed {el.name}."
 
     engine.quick = quick
+    engine.speaker = make_speaker(cfg)
     _wire_voice(engine)
 
     def on_hotkey() -> None:

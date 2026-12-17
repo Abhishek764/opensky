@@ -7,6 +7,7 @@ const GLOW = 'rgba(92, 160, 255, ALPHA)';
 const PULSE_MS = 600;
 const POINTER_MS = 6000;
 const CAPTION_MS = 7000;
+const MS_PER_CHARACTER = 80; // a long caption stays for as long as it takes to say
 const FONT = '"Funnel Sans", "Segoe UI", sans-serif';
 
 type Point = { x: number; y: number };
@@ -80,7 +81,7 @@ function draw(now: number): void {
   items = items.filter(
     (i) => !(i.kind === 'pulse' && now - i.t > PULSE_MS) && !(i.kind === 'pointer' && now - i.t > POINTER_MS),
   );
-  if (caption && now - caption.t > CAPTION_MS) caption = null;
+  if (caption && now - caption.t > Math.max(CAPTION_MS, caption.text.length * MS_PER_CHARACTER)) caption = null;
   ctx.clearRect(0, 0, innerWidth, innerHeight);
   if (working) drawFrame(now);
   for (const item of items) drawItem(item, now);

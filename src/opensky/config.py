@@ -62,6 +62,8 @@ class Config:
     wake_word: bool = False  # True: with no task running, act only on sentences that start with "Sky"
     microphone: str = ""  # input device name; empty means the system default microphone
     instructions: str = ""  # the user's own rules, added to every task
+    speak_captions: bool = True  # say on-screen captions out loud, when the speak extra is installed
+    speaker_voice: str = "alba"  # a Pocket TTS voice; Settings lists them
 
     stt_model: str = "whisper-1"
     speech_model: str = "parakeet"  # on this PC: "parakeet", or "whisper" for Whisper base.en only

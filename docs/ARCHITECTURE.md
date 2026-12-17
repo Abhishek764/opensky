@@ -29,6 +29,7 @@ src/opensky/
   monitor.py    global hotkey, Esc-Esc, "user moved the mouse"
   context.py    active window, selected text, focus handling
   voice.py      microphone recording and speech-to-text
+  speech.py     captions said out loud, with the optional speak extra
   parakeet.py   on-device speech-to-text
   elements.py   the controls on screen, through UI Automation
 desktop/src/

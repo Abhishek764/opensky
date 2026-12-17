@@ -35,6 +35,7 @@ function settingsFixture() {
     'bridges.shutil.which = lambda exe: exe',
     'cfg = Config(provider="openai")',
     'print(json.dumps({"config": {k: getattr(cfg, k) for k in engine.SETTABLE}, "hotkey": cfg.hotkey,',
+    '                  "can_speak": False, "voices": list(engine.VOICES),',
     '                  "providers": engine.providers(), "ready": False}))',
   ].join('\n');
   return JSON.parse(execFileSync(python, ['-c', code], { cwd: repo, encoding: 'utf8' }));

@@ -45,6 +45,27 @@ function speedLabel(value: number): string {
   return value < 0.25 ? 'quick' : value < 0.5 ? 'easy to follow' : 'slow';
 }
 
+/** bill_boerst -> Bill Boerst */
+const voiceLabel = (name: string) => name.replace(/(^|_)(\w)/g, (_, gap: string, letter: string) => (gap && ' ') + letter.toUpperCase());
+
+function renderVoices(voices: string[], current: string): void {
+  const names = voices.includes(current) ? voices : [current, ...voices];
+  $('.voices__list').replaceChildren(
+    ...names.map((name) => {
+      const label = document.createElement('label');
+      label.className = 'voice';
+      label.dataset.voice = name;
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = 'voice';
+      input.value = name;
+      input.checked = name === current;
+      label.append(input, voiceLabel(name));
+      return label;
+    }),
+  );
+}
+
 function renderNav(): void {
   if (!settings) return;
   nav.replaceChildren();
@@ -137,6 +158,11 @@ async function load(): Promise<void> {
   $<HTMLInputElement>('#confirm_all_actions').checked = config.confirm_all_actions;
   $<HTMLInputElement>('#grab_selection').checked = config.grab_selection;
   $<HTMLInputElement>('#wake_word').checked = config.wake_word;
+  $<HTMLInputElement>('#speak_captions').checked = config.speak_captions;
+  $<HTMLInputElement>('#speak_captions').disabled = !loaded.can_speak;
+  $('#speak_missing').hidden = loaded.can_speak;
+  $('.voices').hidden = !loaded.can_speak;
+  renderVoices(loaded.voices, config.speaker_voice);
   $<HTMLTextAreaElement>('#instructions').value = config.instructions;
   await loadMicrophones(config.microphone ?? '');
   setHotkey(loaded.hotkey);
@@ -210,6 +236,8 @@ async function save(): Promise<void> {
       confirm_all_actions: $<HTMLInputElement>('#confirm_all_actions').checked,
       grab_selection: $<HTMLInputElement>('#grab_selection').checked,
       wake_word: $<HTMLInputElement>('#wake_word').checked,
+      speak_captions: $<HTMLInputElement>('#speak_captions').checked,
+      speaker_voice: document.querySelector<HTMLInputElement>('input[name="voice"]:checked')?.value ?? settings!.config.speaker_voice,
       instructions: $<HTMLTextAreaElement>('#instructions').value,
       microphone: microphone.value,
       hotkey: hotkey.dataset.value ?? '',
@@ -225,6 +253,17 @@ async function save(): Promise<void> {
     button.disabled = false;
   }
 }
+
+// A click, not a change: choosing the same voice again plays it again.
+$('.voices__list').addEventListener('click', (event) => {
+  if (event.target instanceof HTMLInputElement) api.command('voice.preview', { voice: event.target.value });
+});
+
+api.onEvent((event) => {
+  if (event.type !== 'preview') return;
+  const voice = document.querySelector<HTMLElement>(`.voice[data-voice="${CSS.escape(String(event.voice))}"]`);
+  if (voice) voice.dataset.state = String(event.state);
+});
 
 nav.addEventListener('click', (event) => {
   const id = (event.target as HTMLElement).closest<HTMLElement>('.provider')?.dataset.id;
