@@ -1,8 +1,7 @@
-"""Find an installed app by the name a person says ("chrome", "word", "vs code").
+"""Resolve a spoken app name before falling back to a model.
 
-Handing Windows a bare name, or letting the model fall back to a web link, opened the
-wrong app (asked for Chrome, got the default browser). This resolves the name to the
-exact program first: the App Paths registry, then Start menu shortcuts.
+Windows uses the App Paths registry and Start menu. macOS looks for named
+application bundles in the standard Applications directories.
 """
 
 from __future__ import annotations
@@ -42,11 +41,32 @@ ALIASES = {
 SHORTCUT_TTL = 60.0
 _cache: tuple[float, list[Path]] = (0.0, [])
 
+MAC_APP_DIRS = (
+    Path("/System/Applications"),
+    Path("/System/Applications/Utilities"),
+    Path("/Applications"),
+    Path("/Applications/Utilities"),
+)
+MAC_ALIASES = {
+    "chrome": "google chrome",
+    "edge": "microsoft edge",
+    "word": "microsoft word",
+    "excel": "microsoft excel",
+    "powerpoint": "microsoft powerpoint",
+    "outlook": "microsoft outlook",
+    "vs code": "visual studio code",
+    "vscode": "visual studio code",
+}
 
-def normalize(name: str) -> str:
+
+def _spoken_name(name: str) -> str:
     name = re.sub(r"[^\w\s+.-]", "", name.lower()).strip()
     name = re.sub(r"^(the|my)\s+", "", name)
-    name = re.sub(r"\s+(app|application|program|browser)$", "", name)
+    return re.sub(r"\s+(app|application|program|browser)$", "", name)
+
+
+def normalize(name: str) -> str:
+    name = _spoken_name(name)
     return ALIASES.get(name, name)
 
 
@@ -113,13 +133,27 @@ def find(
     return app_path(exe) or (str(p) if (p := _best_shortcut(name, shortcuts())) else None) or which(exe)
 
 
+def _find_mac_app(spoken: str) -> str | None:
+    name = _spoken_name(spoken).removesuffix(".app")
+    name = MAC_ALIASES.get(name, name)
+    for root in (*MAC_APP_DIRS, Path.home() / "Applications"):
+        try:
+            for bundle in root.iterdir():
+                if bundle.suffix.lower() == ".app" and bundle.stem.lower() == name and bundle.is_dir():
+                    return str(bundle)
+        except OSError:
+            continue
+    return None
+
+
 OPEN_RE = re.compile(r"^(?:please\s+)?(?:open|launch|start|run)\s+(?P<app>[\w\s+.-]{1,40}?)[.!]?$", re.I)
 
 
-def quick_open(text: str, find_app: Callable[[str], str | None] = find) -> tuple[str, str] | None:
+def quick_open(text: str, find_app: Callable[[str], str | None] | None = None) -> tuple[str, str] | None:
     """For "open chrome" and the like: (name, program) to start right away, without the model."""
     match = OPEN_RE.match(text.strip())
     if not match or re.search(r"\b(and|then|with|in|on|to)\b", match["app"], re.I):
         return None  # anything more than one app is a task for the model
-    target = find_app(match["app"])
+    resolver = find_app if find_app is not None else (_find_mac_app if sys.platform == "darwin" else find)
+    target = resolver(match["app"])
     return (match["app"].strip(), target) if target else None

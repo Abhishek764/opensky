@@ -151,8 +151,10 @@ class Executor:
                 target = found
             os.startfile(target)  # type: ignore[attr-defined]
         elif sys.platform == "darwin":
-            args = ["open", target] if os.path.exists(target) else ["open", "-a", target]
-            subprocess.Popen(args)
+            if target.lower().endswith(".app") or not os.path.exists(target):
+                subprocess.run(["open", "-a", target], check=True, timeout=5)
+            else:
+                subprocess.Popen(["open", target])
         else:
             subprocess.Popen(["xdg-open", target])
 
