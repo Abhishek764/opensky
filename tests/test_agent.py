@@ -221,6 +221,52 @@ def test_timing_comes_from_the_injected_clock(executor, caplog):
     ]
 
 
+def test_model_duration_excludes_action_time(executor, caplog):
+    """The model duration must not include the time spent running tool calls."""
+    now = [0.0]
+
+    def clock():
+        return now[0]
+
+    class TimingClient:
+        """Advances the clock while the model thinks, distinct from action time."""
+
+        def __init__(self):
+            self.requests = []
+            self.calls_made = 0
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+        def _create(self, **kwargs):
+            self.requests.append(kwargs)
+            now[0] += 5.0  # the model spends 5 s thinking
+            if self.calls_made == 0:
+                self.calls_made += 1
+                call = SimpleNamespace(
+                    id="c1", type="function",
+                    function=SimpleNamespace(name="click", arguments=json.dumps({"x": 1, "y": 2})),
+                )
+                msg = SimpleNamespace(content="clicking", tool_calls=[call], done=False)
+            else:
+                msg = SimpleNamespace(content="Done.", tool_calls=None, done=False)
+            return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
+
+    def slow_click(*a, **k):
+        now[0] += 2.0  # each action spends 2 s
+
+    client = TimingClient()
+    executor.click = slow_click
+    agent, _ = make_agent(client, executor, clock=clock)
+    with caplog.at_level(logging.INFO, logger="opensky.agent"):
+        agent.run("click it")
+    msgs = [r.getMessage() for r in _timed_records(caplog)]
+    step1 = STEP_RE.match(msgs[0])
+    assert step1 is not None, msgs
+    model, actions, settle, screenshot = (float(g) for g in step1.groups()[1:])
+    assert model == 5.00, msgs
+    assert actions == 2.00, msgs
+    assert model != model + actions  # the durations do not overlap
+
+
 def test_context_included(executor):
     client = FakeClient([reply("ok")])
     agent, _ = make_agent(client, executor)

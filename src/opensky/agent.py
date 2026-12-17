@@ -277,36 +277,36 @@ class Agent:
             finally:  # the calls that ran are on record even when the user stops the task part-way
                 turn.close()
                 self._record(turn, replies)
-            model_time = self.clock() - model_start
+            # model time excludes the time spent running tool calls
+            model_time = self.clock() - model_start - action_time
             self._check_stop()
 
             settle_time = 0.0
             screenshot_time = 0.0
-            if not turn.calls:
-                answer = turn.content.strip() or "Done."
-                self.on_event("answer", answer)
+            try:
+                if not turn.calls:
+                    answer = turn.content.strip() or "Done."
+                    self.on_event("answer", answer)
+                    return answer
+                if turn.done and all_ok:  # the model said these calls finish it: no checking turn
+                    answer = turn.content.strip() or "Done."
+                    self.on_event("answer", answer)
+                    return answer
+                if acted and not self._held():
+                    settle_start = self.clock()
+                    if slow:
+                        shots.append(self.toolbox.settle(max(self.settle_seconds, APP_START + 1), APP_START))
+                    else:
+                        shots.append(self.toolbox.settle(self.settle_seconds))
+                    settle_time = self.clock() - settle_start
+                    self._check_stop()
+                if not self._held():
+                    screenshot_start = self.clock()
+                    for shot in shots[-1:]:
+                        self.messages.append(self._image_message("Screen now", shot))
+                    screenshot_time = self.clock() - screenshot_start
+            finally:  # log every completed step, even when the user stops during settling
                 self._log_step(step, model_time, action_time, settle_time, screenshot_time)
-                return answer
-            if turn.done and all_ok:  # the model said these calls finish it: no checking turn
-                answer = turn.content.strip() or "Done."
-                self.on_event("answer", answer)
-                self._log_step(step, model_time, action_time, settle_time, screenshot_time)
-                return answer
-            if acted and not self._held():
-                settle_start = self.clock()
-                if slow:
-                    shots.append(self.toolbox.settle(max(self.settle_seconds, APP_START + 1), APP_START))
-                else:
-                    shots.append(self.toolbox.settle(self.settle_seconds))
-                settle_time += self.clock() - settle_start
-                self._check_stop()
-            if not self._held():
-                screenshot_start = self.clock()
-                for shot in shots[-1:]:
-                    self.messages.append(self._image_message("Screen now", shot))
-                screenshot_time += self.clock() - screenshot_start
-
-            self._log_step(step, model_time, action_time, settle_time, screenshot_time)
 
         self.on_event("answer", "I hit my step limit. Tell me how to continue.")
         return "I hit my step limit. Tell me how to continue."
