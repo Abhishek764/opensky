@@ -1,4 +1,6 @@
 import json
+import logging
+import re
 from types import SimpleNamespace
 
 from conftest import FakeClient, FakeTime, make_shot, reply, tool_call
@@ -167,6 +169,56 @@ def test_step_limit(executor):
     script = [reply(calls=[tool_call(f"c{i}", "wait", '{"seconds": 0}')]) for i in range(3)]
     agent, _ = make_agent(FakeClient(script), executor, max_steps=3)
     assert "step limit" in agent.run("loop forever")
+
+
+STEP_RE = re.compile(
+    r"step (\d+): model (\d+\.\d+) s, actions (\d+\.\d+) s, settle (\d+\.\d+) s, screenshot (\d+\.\d+) s"
+)
+
+
+def _timed_records(caplog):
+    return [r for r in caplog.records if r.name == "opensky.agent" and r.getMessage().startswith("step ")]
+
+
+def test_each_model_step_logs_its_timing(executor, caplog):
+    """Every model step logs model/actions/settle/screenshot times from the injected clock."""
+    client = FakeClient([
+        reply(calls=[tool_call("c1", "click", json.dumps({"x": 1, "y": 2}))]),
+        reply("Done."),
+    ])
+    now = [0.0]
+    def clock():
+        now[0] += 1.0
+        return now[0]
+    agent, _ = make_agent(client, executor, clock=clock)
+    with caplog.at_level(logging.INFO, logger="opensky.agent"):
+        assert agent.run("click it") == "Done."
+    assert len(client.requests) == 2  # one acting step, one answer step
+    records = _timed_records(caplog)
+    assert [int(STEP_RE.match(r.getMessage()).group(1)) for r in records] == [1, 2]
+    for record in records:
+        m = STEP_RE.match(record.getMessage())
+        assert m is not None, record.getMessage()
+        model, actions, settle, screenshot = (float(g) for g in m.groups()[1:])
+        assert model >= 0 and actions >= 0 and settle >= 0 and screenshot >= 0
+    # the ticking clock makes the model wait measurable
+    assert float(STEP_RE.match(records[0].getMessage()).group(2)) > 0
+
+
+def test_timing_comes_from_the_injected_clock(executor, caplog):
+    """With a frozen clock every step logs 0.00 s, proving the times are not real time."""
+    client = FakeClient([
+        reply(calls=[tool_call("c1", "click", json.dumps({"x": 1, "y": 2}))]),
+        reply("Done."),
+    ])
+    agent, _ = make_agent(client, executor, clock=lambda: 0.0)
+    with caplog.at_level(logging.INFO, logger="opensky.agent"):
+        agent.run("click it")
+    msgs = [r.getMessage() for r in _timed_records(caplog)]
+    assert msgs == [
+        "step 1: model 0.00 s, actions 0.00 s, settle 0.00 s, screenshot 0.00 s",
+        "step 2: model 0.00 s, actions 0.00 s, settle 0.00 s, screenshot 0.00 s",
+    ]
 
 
 def test_context_included(executor):
