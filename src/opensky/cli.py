@@ -40,11 +40,14 @@ def _cmd_run(args) -> int:
             return True
         return input(f"Allow {desc}? [y/N] ").strip().lower() in ("y", "yes")
 
+    toolbox = ToolBox(Executor(cfg.mouse_speed),
+                      capture=lambda: capture(cfg.screenshot_max_width, cfg.grid and not toolbox.relative),
+                      reader=make_reader())
+    toolbox.relative = cfg.relative_coordinates()
     agent = Agent(
         make_client(cfg),
         model,
-        ToolBox(Executor(cfg.mouse_speed), capture=lambda: capture(cfg.screenshot_max_width, cfg.grid),
-                reader=make_reader()),
+        toolbox,
         max_steps=cfg.max_steps,
         keep_screenshots=cfg.keep_screenshots,
         settle_seconds=cfg.settle_seconds,

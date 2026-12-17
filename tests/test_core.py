@@ -129,6 +129,18 @@ def test_local_provider_needs_no_key(monkeypatch):
     assert Config(provider="ollama").resolve()[2] == "not-needed"
 
 
+@pytest.mark.parametrize("cfg, relative", [
+    (Config(provider="ollama"), True),  # the default model there
+    (Config(provider="openrouter", model="qwen/Qwen3-VL-32B-Instruct"), True),
+    (Config(provider="openai"), False),
+    (Config(provider="ollama", model="gemma4"), False),
+    (Config(provider="ollama", model="my-finetune", coordinates="relative"), True),
+    (Config(provider="ollama", coordinates="pixels"), False),
+])
+def test_coordinates_follow_the_model_unless_set(cfg, relative):
+    assert cfg.relative_coordinates() is relative
+
+
 # -- voice ------------------------------------------------------------------
 
 

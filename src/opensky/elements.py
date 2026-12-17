@@ -94,14 +94,18 @@ def flatten(root: Node, pid: int, screen: tuple[int, int, int, int]) -> list[Ele
     return out
 
 
-def lines(elements: list[Element], shot) -> str:
-    """The list as the model reads it, with each control's centre in screenshot pixels."""
+def lines(elements: list[Element], shot, relative: bool = False) -> str:
+    """The list as the model reads it, with each control's centre in screenshot pixels, or from 0 to 1000
+    across the screenshot for a model that counts that way."""
+    across, down = (1000 / shot.width, 1000 / shot.height) if relative else (1, 1)
     rows = []
     for n, el in enumerate(elements, 1):
         x, y = el.center
-        sx, sy = round((x - shot.left) / shot.scale), round((y - shot.top) / shot.scale)
+        sx, sy = round((x - shot.left) / shot.scale * across), round((y - shot.top) / shot.scale * down)
         name = f' "{el.name}"' if el.name else ""
-        rows.append(f"#{n} {el.role}{name} @{sx},{sy}" + ("" if el.enabled else " (disabled)"))
+        # Qwen3-VL copies the way it reads a position: after "@617,978" it calls click with {"x": 617, 978}.
+        at = f'{{"x": {sx}, "y": {sy}}}' if relative else f"@{sx},{sy}"
+        rows.append(f"#{n} {el.role}{name} {at}" + ("" if el.enabled else " (disabled)"))
     return "\n".join(rows)
 
 

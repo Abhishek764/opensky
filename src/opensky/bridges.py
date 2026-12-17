@@ -140,7 +140,7 @@ def render_tools(tools: list[dict]) -> str:
         fn = t["function"]
         params = json.dumps(fn.get("parameters", {}).get("properties", {}), separators=(",", ":"))
         lines += [f"- {fn['name']}: {fn['description']} Arguments: {params}"]
-    lines += ["", "The newest screenshot is attached. Coordinates are pixels in that image."]
+    lines += ["", "The newest screenshot is attached. Coordinates are positions in that image."]
     return "\n".join(lines)
 
 

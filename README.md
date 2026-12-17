@@ -192,7 +192,7 @@ API, so any model with **vision and tool calling** works.
 | Mistral | `mistral` | `MISTRAL_API_KEY` | default `mistral-medium-latest` |
 | Together AI | `together` | `TOGETHER_API_KEY` | open-weight vision models |
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | hundreds of models behind one key |
-| Ollama | `ollama` | none | local, e.g. `qwen2.5vl:7b` |
+| Ollama | `ollama` | none | local; default `qwen3-vl:8b-instruct`. Pick one that lists both *vision* and *tools* |
 | LM Studio | `lmstudio` | none | local |
 
 In the app, open **Settings** (the ⚙ button or the tray icon), pick a
@@ -254,7 +254,8 @@ API keys are never written to this file; keep them in environment variables.
 | `instructions` | `""` | Your own rules for every task, such as "answer in Hindi". |
 | `max_steps` | `30` | Model turns per task. |
 | `screenshot_max_width` | `1280` | Screenshots are scaled to this width. |
-| `grid` | `true` | Draw a faint coordinate grid on screenshots; improves click accuracy. |
+| `grid` | `true` | Draw a faint coordinate grid on screenshots; improves click accuracy. Off with relative coordinates. |
+| `coordinates` | `auto` | How the model gives positions: `pixels`, or `relative` (0 to 1000 across the screenshot, as Qwen3-VL does). `auto` goes by the model's name. |
 | `keep_screenshots` | `2` | How many recent screenshots stay in the conversation. |
 | `settle_seconds` | `1.5` | Most time to wait for the screen to stop changing after an action. |
 | `speech_model` | `"parakeet"` | Speech to text on your PC: `"parakeet"`, or `"whisper"` for Whisper `base.en`. |

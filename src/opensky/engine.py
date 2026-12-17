@@ -560,12 +560,13 @@ def serve() -> int:
     emit = _stdout_emitter()
     cfg = load_config()
     executor = Executor(cfg.mouse_speed)
-    toolbox = ToolBox(executor, capture=lambda: capture(cfg.screenshot_max_width, cfg.grid), overlay=JsonOverlay(emit),
-                      reader=make_reader())
+    toolbox = ToolBox(executor, capture=lambda: capture(cfg.screenshot_max_width, cfg.grid and not toolbox.relative),
+                      overlay=JsonOverlay(emit), reader=make_reader())
 
     def make_agent(engine: Engine) -> Agent:
         _, model, _ = engine.cfg.resolve()
         executor.mouse_speed = engine.cfg.mouse_speed
+        toolbox.relative = engine.cfg.relative_coordinates()
         previous = engine.agent
 
         def confirm(description: str) -> bool:
