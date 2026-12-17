@@ -28,6 +28,7 @@ const modelInput = $<HTMLInputElement>('#model');
 const baseInput = $<HTMLInputElement>('#base_url');
 const speed = $<HTMLInputElement>('#mouse_speed');
 const hotkey = $<HTMLInputElement>('#hotkey');
+const microphone = $<HTMLSelectElement>('#microphone');
 const message = $('.message');
 $<HTMLImageElement>('.top__logo').src = logo;
 
@@ -110,6 +111,23 @@ function select(provider: Provider): void {
   say('');
 }
 
+async function loadMicrophones(chosen: string): Promise<void> {
+  let names: string[] = [];
+  try {
+    names = (await api.request('microphones.list')) as string[];
+  } catch {
+    names = []; // voice support missing: the default choice still saves fine
+  }
+  const options = [Object.assign(document.createElement('option'), { value: '', textContent: 'System default' })];
+  for (const name of names) options.push(Object.assign(document.createElement('option'), { value: name, textContent: name }));
+  if (chosen && !names.includes(chosen)) {
+    // Keep a saved choice that is currently unplugged instead of silently dropping it.
+    options.push(Object.assign(document.createElement('option'), { value: chosen, textContent: `${chosen} (not connected)` }));
+  }
+  microphone.replaceChildren(...options);
+  microphone.value = chosen;
+}
+
 async function load(): Promise<void> {
   const loaded = (await api.request('settings.get')) as Settings;
   settings = loaded;
@@ -120,6 +138,7 @@ async function load(): Promise<void> {
   $<HTMLInputElement>('#grab_selection').checked = config.grab_selection;
   $<HTMLInputElement>('#wake_word').checked = config.wake_word;
   $<HTMLTextAreaElement>('#instructions').value = config.instructions;
+  await loadMicrophones(config.microphone ?? '');
   setHotkey(loaded.hotkey);
   select(loaded.providers.find((p) => p.id === config.provider) ?? loaded.providers[0]);
   if (!loaded.ready) say('Pick a provider and save to get started.');
@@ -192,6 +211,7 @@ async function save(): Promise<void> {
       grab_selection: $<HTMLInputElement>('#grab_selection').checked,
       wake_word: $<HTMLInputElement>('#wake_word').checked,
       instructions: $<HTMLTextAreaElement>('#instructions').value,
+      microphone: microphone.value,
       hotkey: hotkey.dataset.value ?? '',
     })) as { ready: boolean };
     await load();

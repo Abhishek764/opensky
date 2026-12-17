@@ -203,6 +203,10 @@ class FakeRecorder:
         self.heard_at = 0.0  # when sound last came in
         self.starts = self.refreshed = 0
         self.broken = False  # no microphone to open
+        self.microphone = ""
+
+    def microphones(self):
+        return ["USB headset", "Laptop microphone"]
 
     def start(self, on_level, on_done, continuous=False, on_pause=None):
         self.starts += 1
@@ -507,3 +511,52 @@ def _logged(caplog, text):
     while text not in caplog.text:
         assert time.monotonic() < end, f"never logged {text!r}"
         time.sleep(0.005)
+
+
+def test_microphone_choice_is_saved_listed_and_reopens_the_mic():
+    shell = Shell()
+    recorder = with_voice(shell, "say hello")
+    shell.send(type="voice.start")
+    assert shell.next("recording")["on"] is True
+    shell.next("level")
+    starts = recorder.starts
+    shell.send(type="settings.save", id=1, provider="openai", microphone="  USB headset  ")
+    assert shell.reply_to(1)["ok"] is True
+    assert shell.saved[-1].microphone == "USB headset"
+    assert recorder.starts == starts + 1  # reopened at once, no restart
+    assert recorder.microphone == "USB headset"
+    shell.send(type="settings.get", id=2)
+    assert shell.reply_to(2)["result"]["config"]["microphone"] == "USB headset"
+    shell.send(type="microphones.list", id=3)
+    assert shell.reply_to(3)["result"] == ["USB headset", "Laptop microphone"]
+    # Saving again without a microphone field keeps the choice (older shells).
+    shell.send(type="settings.save", id=4, provider="openai")
+    assert shell.reply_to(4)["ok"] is True
+    assert shell.saved[-1].microphone == "USB headset"
+
+
+def test_changing_the_microphone_drops_a_pause_transcript_from_the_old_one():
+    shell = Shell()
+    recorder = with_voice(shell, "the old sentence")
+    shell.send(type="voice.start")
+    assert shell.next("recording")["on"] is True
+    shell.next("level")
+    recorder.on_pause(b"wav", recorder.version)  # speaker paused; early transcript ready
+    assert shell.engine.early is not None
+    shell.send(type="settings.save", id=1, provider="openai", microphone="USB headset")
+    assert shell.reply_to(1)["ok"] is True
+    # The restart must not let the next sentence submit the old transcript.
+    assert shell.engine.early is None
+
+
+def test_overlapping_listen_calls_open_the_microphone_once():
+    import threading
+
+    shell = Shell()
+    recorder = with_voice(shell, "say hello")
+    threads = [threading.Thread(target=shell.engine.listen) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert recorder.starts == 1

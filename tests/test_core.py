@@ -272,3 +272,92 @@ def test_the_engine_and_the_desktop_app_carry_one_version():
     pyproject = re.search(r'^version = "([^"]+)"', (root / "pyproject.toml").read_text(encoding="utf-8"), re.M)
     desktop = json.loads((root / "desktop" / "package.json").read_text(encoding="utf-8"))["version"]
     assert pyproject.group(1) == __version__ == desktop
+
+
+class _FakeStream:
+    opened = []
+
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+        _FakeStream.opened.append(kwargs)
+        if kwargs.get("device") == "Unplugged headset":
+            raise OSError("no such device")
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def _fake_sounddevice(monkeypatch):
+    import sys
+    import types
+
+    _FakeStream.opened = []
+    fake = types.SimpleNamespace(
+        InputStream=_FakeStream,
+        query_devices=lambda: [
+            {"name": "USB headset", "max_input_channels": 1, "hostapi": 0},
+            {"name": "Speakers", "max_input_channels": 0, "hostapi": 0},
+            {"name": "USB headset", "max_input_channels": 2, "hostapi": 1},
+            {"name": "Laptop microphone", "max_input_channels": 1, "hostapi": 0},
+        ],
+        query_hostapis=lambda: [{"name": "MME"}, {"name": "Windows WASAPI"}],
+    )
+    monkeypatch.setitem(sys.modules, "sounddevice", fake)
+    return fake
+
+
+def test_recorder_opens_the_chosen_microphone(monkeypatch):
+    from opensky.voice import Recorder, input_devices
+
+    _fake_sounddevice(monkeypatch)
+    # One microphone under two host APIs: bare "USB headset" matches both and
+    # sounddevice refuses it, so each entry is qualified; unique names stay bare.
+    assert input_devices() == ["USB headset, MME", "USB headset, Windows WASAPI", "Laptop microphone"]
+    rec = Recorder("USB headset, Windows WASAPI")
+    rec.start()
+    assert _FakeStream.opened[-1]["device"] == "USB headset, Windows WASAPI"
+    rec.stop()
+
+
+def test_recorder_falls_back_to_the_default_when_the_chosen_mic_is_gone(monkeypatch):
+    from opensky.voice import Recorder
+
+    _fake_sounddevice(monkeypatch)
+    rec = Recorder("Unplugged headset")
+    rec.start()  # must not leave OpenSky deaf
+    assert [call["device"] for call in _FakeStream.opened] == ["Unplugged headset", None]
+    assert rec.recording
+    rec.stop()
+
+
+def test_recorder_without_a_choice_uses_the_system_default(monkeypatch):
+    from opensky.voice import Recorder
+
+    _fake_sounddevice(monkeypatch)
+    rec = Recorder()
+    rec.start()
+    assert _FakeStream.opened[-1]["device"] is None
+    rec.stop()
+
+
+def test_recorder_never_opens_a_second_stream_over_the_first(monkeypatch):
+    from opensky.voice import Recorder
+
+    _fake_sounddevice(monkeypatch)
+    rec = Recorder()
+    rec.start()
+    version = rec.version
+    rec.start()  # an overlapping restart must not drop the open stream
+    assert len(_FakeStream.opened) == 1
+    assert rec.version == version
+    rec.stop()
+    rec.start()  # after a real stop it opens again, as a new session
+    assert len(_FakeStream.opened) == 2
+    assert rec.version > version
+    rec.stop()
