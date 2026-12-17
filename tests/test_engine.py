@@ -649,6 +649,24 @@ def test_stopping_the_task_stops_the_voice():
     assert speaker.hushed == before + 1
 
 
+def test_a_caption_that_races_a_stop_is_not_spoken():
+    # The task is marked stopped before the voice is hushed, so a caption that arrives in between is refused.
+    shell, speaker = talking([reply(calls=[tool_call("1", "type_text", json.dumps({"text": "hi"}))])],
+                             confirm_all_actions=True)
+    shell.send(type="task.run", text="type hi")
+    shell.next("confirm")
+    hush = speaker.hush
+
+    def caption_arrives_then_hush():
+        shell.engine.speak("Typing hi.")
+        hush()
+
+    speaker.hush = caption_arrives_then_hush
+    shell.send(type="task.stop")
+    shell.next("status")
+    assert "Typing hi." not in speaker.said
+
+
 def test_talking_to_opensky_hushes_it():
     shell, speaker = talking([reply("Hi.")])
     shell.send(type="voice.start")

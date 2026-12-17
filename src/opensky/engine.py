@@ -354,8 +354,8 @@ class Engine:
     def stop(self, msg: dict) -> None:
         if not self.running or self.agent is None:
             return
+        self.agent.stop()  # first, so speak() refuses a caption that arrives before the hush
         self.hush()
-        self.agent.stop()
         self._confirm_ok = False
         self._confirm.set()
         self.emit({"type": "status", "text": msg.get("why") or "Stopped"})
