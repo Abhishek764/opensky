@@ -27,6 +27,7 @@ from typing import Any, Callable
 from opensky import __version__, secrets
 from opensky.bridges import BACKENDS
 from opensky.config import PRESETS, Config, load_config, save_config
+from opensky.logs import private
 
 log = logging.getLogger("opensky.engine")
 
@@ -294,13 +295,13 @@ class Engine:
 
     def _work(self, text: str, context: dict) -> None:
         started = time.monotonic()
-        log.info("task: %s", text)
+        log.info("task: %s", private(text))
         try:
             answer = self.agent.run(text, context)
         except Exception as e:
             log.exception("task failed")
             answer = f"Something went wrong: {e}"
-        log.info("answer after %.1f s: %s", time.monotonic() - started, answer)
+        log.info("answer after %.1f s: %s", time.monotonic() - started, private(answer))
         self.running = False
         self.emit({"type": "working", "on": False})
         self.emit({"type": "finished", "answer": answer})
@@ -421,7 +422,7 @@ class Engine:
             if not listening:
                 self.emit({"type": "status", "text": "I didn't catch that"})
             return
-        log.info("heard: %s", text)
+        log.info("heard: %s", private(text))
         if QUIT.match(text):
             self.quit()
             return
@@ -594,21 +595,20 @@ def serve() -> int:
     emit = _stdout_emitter()
     cfg = load_config()
     executor = Executor(cfg.mouse_speed)
-    toolbox = ToolBox(executor, capture=lambda: capture(cfg.screenshot_max_width, cfg.grid), overlay=JsonOverlay(emit),
-                      reader=make_reader())
+    toolbox = ToolBox(executor, capture=lambda: capture(cfg.screenshot_max_width, cfg.grid and not toolbox.relative),
+                      overlay=JsonOverlay(emit), reader=make_reader())
 
     def make_agent(engine: Engine) -> Agent:
         _, model, _ = engine.cfg.resolve()
         executor.mouse_speed = engine.cfg.mouse_speed
+        toolbox.relative = engine.cfg.relative_coordinates()
         previous = engine.agent
 
         def confirm(description: str) -> bool:
-            monitor.disarm()
-            handle = ctx.foreground_handle()
-            ok = engine.ask(description)
-            if ok:
-                ctx.focus_handle(handle)
-                monitor.arm()
+            with monitor.paused():
+                handle = ctx.foreground_handle()
+                ok = engine.ask(description)
+                ctx.focus_handle(handle)  # after a Deny too: the agent's next keys must not land in the bar
             return ok
 
         agent = Agent(make_client(engine.cfg), model, toolbox, max_steps=engine.cfg.max_steps,
@@ -626,6 +626,8 @@ def serve() -> int:
         """Open an app, or run an everyday command, at once and without the model."""
         from opensky.apps import quick_open
 
+        if engine.cfg.confirm_all_actions:
+            return None
         hit = quick_open(text)
         if hit is not None:
             name, program = hit
@@ -635,8 +637,6 @@ def serve() -> int:
             except Exception as e:
                 return f"Could not open {name}: {e}"
             return f"Opened {name}."
-        if engine.cfg.confirm_all_actions:
-            return None
         command = recall.parse(text, time.monotonic())
         if command is None:
             return press_named(text)

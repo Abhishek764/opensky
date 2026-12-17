@@ -85,6 +85,23 @@ def test_open_refuses_dangerous_schemes(target):
         Executor().open(target)
 
 
+def test_macos_open_checks_that_launch_services_accepted_the_app(monkeypatch):
+    from subprocess import CalledProcessError
+
+    from opensky import actions
+
+    def rejected(args, *, check, timeout):
+        assert args == ["open", "-a", "/Applications/Safari.app"]
+        assert check and timeout == 5
+        raise CalledProcessError(1, args)
+
+    monkeypatch.setattr(actions.sys, "platform", "darwin")
+    monkeypatch.setattr(actions.subprocess, "run", rejected)
+
+    with pytest.raises(CalledProcessError):
+        Executor().open("/Applications/Safari.app")
+
+
 # -- config -----------------------------------------------------------------
 
 
@@ -127,6 +144,18 @@ def test_keychain_key_used_when_no_env(monkeypatch, no_keychain):
 def test_local_provider_needs_no_key(monkeypatch):
     monkeypatch.delenv("OPENSKY_API_KEY", raising=False)
     assert Config(provider="ollama").resolve()[2] == "not-needed"
+
+
+@pytest.mark.parametrize("cfg, relative", [
+    (Config(provider="ollama"), True),  # the default model there
+    (Config(provider="openrouter", model="qwen/Qwen3-VL-32B-Instruct"), True),
+    (Config(provider="openai"), False),
+    (Config(provider="ollama", model="gemma4"), False),
+    (Config(provider="ollama", model="my-finetune", coordinates="relative"), True),
+    (Config(provider="ollama", coordinates="pixels"), False),
+])
+def test_coordinates_follow_the_model_unless_set(cfg, relative):
+    assert cfg.relative_coordinates() is relative
 
 
 # -- voice ------------------------------------------------------------------

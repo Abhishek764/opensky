@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
@@ -30,9 +31,13 @@ PRESETS: dict[str, tuple[str, str, str | None]] = {
     "mistral": ("https://api.mistral.ai/v1", "mistral-medium-latest", "MISTRAL_API_KEY"),
     "together": ("https://api.together.xyz/v1", "Qwen/Qwen2.5-VL-72B-Instruct", "TOGETHER_API_KEY"),
     "openrouter": ("https://openrouter.ai/api/v1", "openai/gpt-4.1", "OPENROUTER_API_KEY"),
-    "ollama": ("http://localhost:11434/v1", "qwen2.5vl:7b", None),
+    "ollama": ("http://localhost:11434/v1", "qwen3-vl:8b-instruct", None),
     "lmstudio": ("http://localhost:1234/v1", "local-model", None),
 }
+
+
+# Models that give positions from 0 to 1000 across the screenshot, whatever they are told.
+RELATIVE_MODELS = re.compile(r"qwen-?3-?vl", re.I)
 
 
 @dataclass
@@ -46,6 +51,7 @@ class Config:
     max_steps: int = 30
     screenshot_max_width: int = 1280
     grid: bool = True
+    coordinates: str = "auto"  # how the model gives positions: "pixels", "relative" (0 to 1000), or by its name
     settle_seconds: float = 1.5  # most time to wait for the screen to settle after acting
     keep_screenshots: int = 2
 
@@ -80,6 +86,11 @@ class Config:
         if not model:
             raise ValueError(f"Set `model` for provider {self.provider!r}: opensky init --model <id>")
         return self.base_url or base, model, key
+
+    def relative_coordinates(self) -> bool:
+        if self.coordinates in ("pixels", "relative"):
+            return self.coordinates == "relative"
+        return RELATIVE_MODELS.search(self.resolve()[1]) is not None
 
     def resolve_stt(self) -> tuple[str, str]:
         base, _, key = self.resolve()

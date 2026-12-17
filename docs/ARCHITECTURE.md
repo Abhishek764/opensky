@@ -71,6 +71,11 @@ and gives coordinates in that image. `Screenshot.to_screen` maps them back:
 real_x = monitor_left + image_x × scale
 ```
 
+Some models, such as Qwen3-VL, give positions from 0 to 1000 across the image
+whatever they are asked for. For those (`Config.relative_coordinates`) the
+prompt and the tools say so, the pixel grid is left out, and `ToolBox` turns the
+position into image pixels first. The list of controls uses the same scale.
+
 The engine makes itself per-monitor DPI aware on Windows, so capture (mss)
 and input (pyautogui, pynput) use physical pixels. Overlay drawing goes to the
 desktop app in screen pixels, and the overlay window maps them to its own.

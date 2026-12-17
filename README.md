@@ -55,7 +55,7 @@ through Ollama or LM Studio.
 | **You stay in charge** | Press `Esc` twice, hit **Stop**, or press the shortcut again to stop. Use your mouse or keyboard and it pauses, then carries on once you stop. Talk while it works to change what it does. |
 | **Reviews risky steps** | Sending, posting, paying, deleting and similar actions wait for your **Allow**, with a pointer on the spot a click would land while you decide. Pressing a control named Send, Delete, Pay, Submit and the like always asks, even when the model did not flag it. |
 | **Fast loop** | Chains several actions per turn and gets a fresh screenshot automatically after each batch, so it never wastes a round trip asking to look. With an API key the reply streams in and each action runs as soon as the model has written it, while it writes the next. Screenshots go as JPEG: ready in 70 ms and about 140 KB on a 1080p screen, against 210 ms and 450 KB as PNG (measured). After acting it looks once the screen stops changing, so a menu or a new page is shown finished, not half drawn, and a launched app is seen as soon as its window settles: 0.66 s after the launch instead of a fixed 1.46 s (measured, Notepad). |
-| **Private by default** | Screenshots go only to the model provider you configure, or nowhere at all with a local model. Nothing is stored. |
+| **Private by default** | Screenshots go only to the model provider you configure, or nowhere at all with a local model. Screenshots and sound are never stored, and the log (`~/.opensky/logs`) leaves out what you say; set `OPENSKY_LOG_WORDS=1` to include it while debugging. |
 
 Full comparison with Skydive: [docs/SKYDIVE.md](docs/SKYDIVE.md).
 
@@ -65,8 +65,8 @@ Full comparison with Skydive: [docs/SKYDIVE.md](docs/SKYDIVE.md).
 [latest release](https://github.com/Abhishek764/opensky/releases/latest) and run
 it. OpenSky installs for your user (no admin prompt), starts listening, and
 starts with Windows from then on (switch that off in the tray menu). Pick a
-model in Settings the first time. A portable zip is there too. macOS and Linux
-have no desktop app yet: install from source below and use `opensky run`.
+model in Settings the first time. A portable zip is there too. macOS users can
+build the desktop app from source. On Linux, use `opensky run`.
 
 The installer is not code-signed yet, so Windows SmartScreen may say "Windows
 protected your PC" the first time: choose **More info**, then **Run anyway**.
@@ -98,7 +98,7 @@ export OPENAI_API_KEY=sk-...          # Windows PowerShell: $env:OPENAI_API_KEY=
 opensky doctor --ping                  # checks screen capture, input, key, model
 ```
 
-Then start the desktop app (Windows) with Node 22:
+Then start the desktop app on Windows or macOS with Node 22:
 
 ```bash
 cd desktop
@@ -108,8 +108,21 @@ npm start
 
 It uses the `.venv` above; set `OPENSKY_PYTHON` to use a different Python.
 OpenSky's windows are hidden from screenshots; set `OPENSKY_SHOW_IN_CAPTURE=1`
-when you want to capture them. On macOS and Linux there is no desktop app yet:
-use `opensky run` in a terminal.
+when you want to capture them. On Linux, use `opensky run` in a terminal.
+
+To build a macOS app you can open from Finder, install the engine in
+`~/.local/bin` from the repository root and then package the shell:
+
+```bash
+uv tool install --with 'opensky[voice] @ .' .
+cd desktop
+npm ci
+npm run package
+```
+
+Open `OpenSky.app` under `desktop/out`. In **System Settings → Privacy &
+Security**, allow microphone access for spoken commands, screen recording so
+OpenSky can see the screen, and accessibility access so it can click and type.
 
 Try:
 
@@ -122,7 +135,7 @@ Prefer the terminal? `opensky run "open example.com and scroll to the bottom"`.
 
 ### The desktop app
 
-`desktop/` is the Windows app: an Electron shell (bar, overlay, settings, tray)
+`desktop/` is the Electron shell (bar, overlay, settings, tray)
 that drives the Python agent through `opensky engine`, a JSON-lines process on
 stdin and stdout.
 
@@ -147,8 +160,9 @@ with **Start with Windows** in the tray menu.
 Everyday commands skip the model and happen at once: "make it bigger", "zoom
 out", "scroll down", "go back", "new tab", "close the tab", "copy", "paste",
 "undo", "save", "press enter", "volume up", "show the desktop", "minimize",
-"find on this page", and "write ..." or "type ..." to type words where the
-cursor is ("write who are you"). Within 15 seconds of a scroll, zoom, volume or
+"find", "search this page", "print" (opens the print dialog), "full screen",
+"address bar", "bold", "italic", "underline", and "write ..." or "type ..." to
+type words where the cursor is ("write who are you"). Within 15 seconds of a scroll, zoom, volume or
 tab command, "again", "more" or "keep going" repeats it and "a little more"
 scrolls half as far. On Windows, a request that names one control on screen, such as
 "click Save", "open the File menu" or "go to the Inbox tab", presses that
@@ -167,9 +181,9 @@ Transcribing starts as soon as you pause, so the
 text is ready within about 0.1 s of the end of your sentence (measured on five
 spoken commands; 0.55 s without the early start). If you carry on talking, the
 early text is dropped and the whole sentence is transcribed again.
-"Open Chrome" and similar commands skip the model and open the app you named
-in about a millisecond; if that app isn't on the PC, OpenSky says so instead of
-opening a different one.
+"Open Chrome," "Open Safari," and similar commands skip the model when OpenSky
+finds the named app in the Windows Start menu or registry, or in a standard
+macOS Applications folder. How soon the app appears depends on its startup time.
 
 ### Platform notes
 
@@ -192,7 +206,7 @@ API, so any model with **vision and tool calling** works.
 | Mistral | `mistral` | `MISTRAL_API_KEY` | default `mistral-medium-latest` |
 | Together AI | `together` | `TOGETHER_API_KEY` | open-weight vision models |
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | hundreds of models behind one key |
-| Ollama | `ollama` | none | local, e.g. `qwen2.5vl:7b` |
+| Ollama | `ollama` | none | local; default `qwen3-vl:8b-instruct`. Pick one that lists both *vision* and *tools* |
 | LM Studio | `lmstudio` | none | local |
 
 In the app, open **Settings** (the ⚙ button or the tray icon), pick a
@@ -254,7 +268,8 @@ API keys are never written to this file; keep them in environment variables.
 | `instructions` | `""` | Your own rules for every task, such as "answer in Hindi". |
 | `max_steps` | `30` | Model turns per task. |
 | `screenshot_max_width` | `1280` | Screenshots are scaled to this width. |
-| `grid` | `true` | Draw a faint coordinate grid on screenshots; improves click accuracy. |
+| `grid` | `true` | Draw a faint coordinate grid on screenshots; improves click accuracy. Off with relative coordinates. |
+| `coordinates` | `auto` | How the model gives positions: `pixels`, or `relative` (0 to 1000 across the screenshot, as Qwen3-VL does). `auto` goes by the model's name. |
 | `keep_screenshots` | `2` | How many recent screenshots stay in the conversation. |
 | `settle_seconds` | `1.5` | Most time to wait for the screen to stop changing after an action. |
 | `speech_model` | `"parakeet"` | Speech to text on your PC: `"parakeet"`, or `"whisper"` for Whisper `base.en`. |

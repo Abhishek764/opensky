@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import threading
 from logging.handlers import RotatingFileHandler
@@ -11,6 +12,12 @@ from pathlib import Path
 from opensky.config import config_dir
 
 log = logging.getLogger("opensky")
+
+
+def private(text: str) -> str:
+    """What the user said, or an answer, as it goes in the log: only its length, since the microphone is always
+    on and logs end up in bug reports. Set OPENSKY_LOG_WORDS=1 to log the words while debugging."""
+    return text if os.environ.get("OPENSKY_LOG_WORDS") else f"({len(text)} characters)"
 
 
 def log_file() -> Path:

@@ -56,6 +56,7 @@ Reply with ONLY one JSON object, no prose and no code fence:
 - Do not run shell commands or read files. Only the listed actions touch the computer."""
 
 Runner = Callable[[list[str], str, Path], str]
+ANSI = re.compile(r"\x1b\[[0-9;]*m")  # colours, which some CLIs print even with NO_COLOR
 
 
 @dataclass(frozen=True)
@@ -139,7 +140,7 @@ def render_tools(tools: list[dict]) -> str:
         fn = t["function"]
         params = json.dumps(fn.get("parameters", {}).get("properties", {}), separators=(",", ":"))
         lines += [f"- {fn['name']}: {fn['description']} Arguments: {params}"]
-    lines += ["", "The newest screenshot is attached. Coordinates are pixels in that image."]
+    lines += ["", "The newest screenshot is attached. Coordinates are positions in that image."]
     return "\n".join(lines)
 
 
@@ -268,9 +269,16 @@ def run_cli(argv: list[str], stdin: str, cwd: Path, timeout: float = 120) -> str
         # Some CLIs retry forever on a refused request (OpenCode's free tier does).
         raise RuntimeError(f"{Path(argv[0]).stem} gave no answer in {timeout:.0f} s") from None
     if proc.returncode != 0:
-        tail = (proc.stderr or proc.stdout).strip().splitlines()[-3:]
-        raise RuntimeError(f"{argv[0]} failed ({proc.returncode}): {' | '.join(tail)}")
+        raise RuntimeError(f"{argv[0]} failed ({proc.returncode}): {_last_lines(proc.stderr or proc.stdout)}")
+    if not proc.stdout.strip():
+        # OpenCode exits with 0 when its sign-in has expired; an empty reply would pass for a finished task.
+        raise RuntimeError(f"{Path(argv[0]).stem} gave no answer: {_last_lines(proc.stderr) or 'it printed nothing'}")
     return proc.stdout
+
+
+def _last_lines(text: str, count: int = 3) -> str:
+    lines = [line.strip() for line in ANSI.sub("", text).splitlines()]
+    return " | ".join([line for line in lines if line][-count:])
 
 
 @dataclass
@@ -284,10 +292,10 @@ class CliClient:
     def __post_init__(self) -> None:
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
-    def create(self, model: str | None, messages: list[dict], tools: list[dict], **_) -> SimpleNamespace:
+    def create(self, model: str | None, messages: list[dict], tools: list[dict] | None = None, **_) -> SimpleNamespace:
         with tempfile.TemporaryDirectory(prefix="opensky-") as tmp:
             work = Path(tmp)
-            prompt = render_prompt(messages, tools)
+            prompt = render_prompt(messages, tools or [])
             (work / "prompt.txt").write_text(prompt, encoding="utf-8")
             image = None
             screen = newest_image(messages)

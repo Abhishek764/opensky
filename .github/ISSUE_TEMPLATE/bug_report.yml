@@ -35,5 +35,5 @@ body:
     id: logs
     attributes:
       label: Log excerpt
-      description: From ~/.opensky/logs/opensky.log. Remove anything private.
+      description: From ~/.opensky/logs/opensky.log. What you said is left out; set OPENSKY_LOG_WORDS=1 and try again if it matters. Remove anything private.
       render: text
