@@ -27,6 +27,7 @@ from typing import Any, Callable
 from opensky import __version__, secrets
 from opensky.bridges import BACKENDS
 from opensky.config import PRESETS, Config, load_config, save_config
+from opensky.logs import private
 
 log = logging.getLogger("opensky.engine")
 
@@ -274,13 +275,13 @@ class Engine:
 
     def _work(self, text: str, context: dict) -> None:
         started = time.monotonic()
-        log.info("task: %s", text)
+        log.info("task: %s", private(text))
         try:
             answer = self.agent.run(text, context)
         except Exception as e:
             log.exception("task failed")
             answer = f"Something went wrong: {e}"
-        log.info("answer after %.1f s: %s", time.monotonic() - started, answer)
+        log.info("answer after %.1f s: %s", time.monotonic() - started, private(answer))
         self.running = False
         self.emit({"type": "working", "on": False})
         self.emit({"type": "finished", "answer": answer})
@@ -387,7 +388,7 @@ class Engine:
             if not listening:
                 self.emit({"type": "status", "text": "I didn't catch that"})
             return
-        log.info("heard: %s", text)
+        log.info("heard: %s", private(text))
         if QUIT.match(text):
             self.quit()
             return
