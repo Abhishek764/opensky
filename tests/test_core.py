@@ -1,4 +1,5 @@
 import json
+import sys
 import threading
 
 import pytest
@@ -404,3 +405,32 @@ def test_recorder_never_opens_a_second_stream_over_the_first(monkeypatch):
     assert len(_FakeStream.opened) == 2
     assert rec.version > version
     rec.stop()
+
+
+# -- focus ------------------------------------------------------------------
+
+
+def test_opensky_is_not_in_front_without_the_desktop_shell(monkeypatch):
+    from opensky import context
+
+    monkeypatch.delenv("OPENSKY_SHELL_PID", raising=False)
+    monkeypatch.setattr(context, "foreground_handle", lambda: 42)
+    assert context.opensky_in_front() is False
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="window ownership is read from Windows")
+@pytest.mark.parametrize("owner, in_front", [(4321, True), (999, False)])
+def test_opensky_is_in_front_when_the_shell_owns_the_window(monkeypatch, owner, in_front):
+    import ctypes
+
+    from opensky import context
+
+    def owner_of(handle, pid):
+        assert handle == 42
+        pid._obj.value = owner
+        return 1
+
+    monkeypatch.setenv("OPENSKY_SHELL_PID", "4321")
+    monkeypatch.setattr(context, "foreground_handle", lambda: 42)
+    monkeypatch.setattr(ctypes.windll.user32, "GetWindowThreadProcessId", owner_of)
+    assert context.opensky_in_front() is in_front

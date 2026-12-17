@@ -697,6 +697,8 @@ def serve() -> int:
         if command is None:
             return press_named(text)
         emit({"type": "tool", "text": command.done})
+        if ctx.opensky_in_front():  # the bar took the keyboard to show the last answer; these keys are for the app
+            ctx.focus_handle(engine.context.get("handle"))
         try:
             commands.run(command, executor)
         except Exception as e:

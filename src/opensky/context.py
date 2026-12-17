@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 
@@ -22,6 +23,21 @@ def foreground_handle() -> int | None:
     import ctypes
 
     return ctypes.windll.user32.GetForegroundWindow() or None
+
+
+def opensky_in_front() -> bool:
+    """True when one of OpenSky's own windows, such as the bar showing an answer, has the keyboard.
+
+    The desktop shell passes its process id in OPENSKY_SHELL_PID; its windows belong to that process.
+    """
+    shell, handle = os.environ.get("OPENSKY_SHELL_PID"), foreground_handle()
+    if not shell or not handle:
+        return False
+    import ctypes
+
+    pid = ctypes.c_ulong()
+    ctypes.windll.user32.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+    return str(pid.value) == shell
 
 
 def focus_handle(handle: int | None) -> None:

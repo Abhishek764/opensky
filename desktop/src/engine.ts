@@ -61,7 +61,13 @@ export class Engine extends EventEmitter<{ event: [EngineEvent] }> {
       cwd,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, PATH: enginePath, PYTHONUTF8: '1', PYTHONUNBUFFERED: '1' },
+      env: {
+        ...process.env,
+        PATH: enginePath,
+        PYTHONUTF8: '1',
+        PYTHONUNBUFFERED: '1',
+        OPENSKY_SHELL_PID: String(process.pid), // the engine tells the bar apart from the user's app by it
+      },
     });
     this.proc = proc;
     readline.createInterface({ input: proc.stdout! }).on('line', (line) => this.receive(line));
