@@ -69,13 +69,14 @@ def _cmd_init(args) -> int:
         cfg.provider = args.provider
     if args.model:
         cfg.model = args.model
+    if args.base_url:
+        cfg.base_url = args.base_url
     path = save_config(cfg)
     try:
         base, model, _ = cfg.resolve()
     except ValueError as e:
         print(f"Wrote {path}\n{e}")
         return 1
-    env = PRESETS.get(cfg.provider, (None, None, None))[2]
     print(f"Wrote {path}")
     if cfg.provider in BACKENDS:
         backend = BACKENDS[cfg.provider]
@@ -83,7 +84,9 @@ def _cmd_init(args) -> int:
         print(f"No API key needed. Install {backend.exe} and sign in once: {backend.sign_in}")
         return 0
     print(f"Provider: {cfg.provider}  Model: {model}  Endpoint: {base}")
-    if env:
+    if cfg.provider not in PRESETS:
+        print("If your endpoint needs a key, set OPENSKY_API_KEY or save the key in Settings.")
+    elif env := PRESETS[cfg.provider][2]:  # None: a local server, which needs no key
         print(f"Set your API key in the {env} environment variable (or OPENSKY_API_KEY).")
     return 0
 
@@ -126,7 +129,8 @@ def _cmd_doctor(args) -> int:
         return f"screen {pyautogui.size()[0]}x{pyautogui.size()[1]}"
 
     def api_key():
-        if key == "not-needed" and cfg.provider not in ("ollama", "lmstudio"):
+        # a custom provider is the user's own endpoint: it may not need a key
+        if key == "not-needed" and cfg.provider in PRESETS and cfg.provider not in ("ollama", "lmstudio"):
             raise RuntimeError("no API key found; see `opensky init`")
         return "found"
 
@@ -189,8 +193,9 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--no-look", action="store_true", help="don't attach a screenshot to the first message")
 
     p_init = sub.add_parser("init", help="write a config file")
-    p_init.add_argument("--provider", choices=sorted([*PRESETS, *BACKENDS]))
+    p_init.add_argument("--provider", help="a preset from `opensky doctor`/Settings, or any name for a custom provider")
     p_init.add_argument("--model")
+    p_init.add_argument("--base-url", help="endpoint for a custom provider, e.g. https://api.example.com/v1")
 
     p_doc = sub.add_parser("doctor", help="check your setup")
     p_doc.add_argument("--ping", action="store_true", help="also send a tiny request to the model")

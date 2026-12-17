@@ -160,6 +160,32 @@ def test_coordinates_follow_the_model_unless_set(cfg, relative):
     assert cfg.relative_coordinates() is relative
 
 
+def test_custom_provider_needs_base_url_and_model():
+    with pytest.raises(ValueError, match="base_url"):
+        Config(provider="acme", model="m").resolve()
+    with pytest.raises(ValueError, match="model"):
+        Config(provider="acme", base_url="http://localhost:9999/v1").resolve()
+
+
+def test_custom_provider_resolves_from_config(monkeypatch):
+    monkeypatch.delenv("OPENSKY_API_KEY", raising=False)
+    base, model, key = Config(
+        provider="acme", base_url="http://localhost:9999/v1", model="acme-v1",
+    ).resolve()
+    assert base == "http://localhost:9999/v1" and model == "acme-v1"
+    assert key == "not-needed"
+
+
+def test_custom_provider_key_from_env_then_keychain(monkeypatch, no_keychain):
+    monkeypatch.delenv("OPENSKY_API_KEY", raising=False)
+    monkeypatch.setenv("OPENSKY_API_KEY", "sk-env")
+    assert Config(provider="acme", base_url="http://localhost:9999/v1", model="m").resolve()[2] == "sk-env"
+
+    monkeypatch.delenv("OPENSKY_API_KEY", raising=False)
+    no_keychain["acme"] = "sk-chain"
+    assert Config(provider="acme", base_url="http://localhost:9999/v1", model="m").resolve()[2] == "sk-chain"
+
+
 # -- voice ------------------------------------------------------------------
 
 

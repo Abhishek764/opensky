@@ -124,7 +124,6 @@ def test_new_shortcut_is_saved_and_reregistered():
 
 
 @pytest.mark.parametrize("bad", [
-    {"provider": "nobody"},
     {"provider": "openai", "base_url": "file:///etc/passwd"},
     {"provider": "openai", "hotkey": "o"},
     {"provider": "openai", "hotkey": "<ctrl>+<alt>"},
@@ -149,6 +148,38 @@ def test_settings_list_plans_first_and_flag_saved_keys(no_keychain):
     by_id = {p["id"]: p for p in providers}
     assert by_id["groq"]["has_key"] is True and by_id["openai"]["has_key"] is False
     assert "installed" in by_id["chatgpt"]
+
+
+def test_a_custom_provider_can_be_saved_with_its_own_key_and_base_url(no_keychain):
+    shell = Shell(cfg=Config(provider="openai"))
+    shell.send(type="settings.save", id=1, provider="acme", base_url="http://localhost:9999/v1",
+               model="acme-v1", api_key="sk-acme")
+    result = shell.reply_to(1)
+    assert result["ok"] is True
+    assert no_keychain == {"acme": "sk-acme"}
+    saved = shell.saved[-1]
+    assert saved.provider == "acme" and saved.base_url == "http://localhost:9999/v1"
+    assert saved.model == "acme-v1" and saved.api_key is None  # keys never land in config.json
+
+
+def test_a_custom_provider_is_listed_in_settings_without_a_key():
+    shell = Shell(cfg=Config(provider="openai"))
+    shell.send(type="settings.save", id=1, provider="on-prem", base_url="http://localhost:8080/v1",
+               model="local-v1")
+    assert shell.reply_to(1)["ok"] is True
+    shell.send(type="settings.get", id=2)
+    by_id = {p["id"]: p for p in shell.reply_to(2)["result"]["providers"]}
+    assert by_id["on-prem"]["kind"] == "api"
+    assert by_id["on-prem"]["base_url"] == "http://localhost:8080/v1"
+    assert by_id["on-prem"]["has_key"] is False
+
+
+def test_a_custom_provider_without_a_key_can_still_run_a_local_endpoint(monkeypatch):
+    monkeypatch.delenv("OPENSKY_API_KEY", raising=False)
+    """resolve() requires base_url + model for custom providers; no key is fine for a local server."""
+    base, model, key = Config(provider="on-prem", base_url="http://localhost:8080/v1",
+                              model="local-v1").resolve()
+    assert (base, model, key) == ("http://localhost:8080/v1", "local-v1", "not-needed")
 
 
 def test_no_model_configured_says_so_instead_of_running():

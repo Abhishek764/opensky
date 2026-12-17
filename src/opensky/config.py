@@ -18,6 +18,9 @@ def config_file() -> Path:
 
 
 # provider -> (base_url, default model, env var holding the API key)
+# Every one of these speaks the OpenAI-compatible Chat Completions API, so any
+# model with vision and tool calling works. Providers not listed here still work
+# as custom providers: `opensky init --provider <name> --base-url <url> --model <id>`.
 PRESETS: dict[str, tuple[str, str, str | None]] = {
     "openai": ("https://api.openai.com/v1", "gpt-4.1", "OPENAI_API_KEY"),
     "anthropic": ("https://api.anthropic.com/v1/", "claude-sonnet-5-5", "ANTHROPIC_API_KEY"),
@@ -33,6 +36,13 @@ PRESETS: dict[str, tuple[str, str, str | None]] = {
     "openrouter": ("https://openrouter.ai/api/v1", "openai/gpt-4.1", "OPENROUTER_API_KEY"),
     "ollama": ("http://localhost:11434/v1", "qwen3-vl:8b-instruct", None),
     "lmstudio": ("http://localhost:1234/v1", "local-model", None),
+    "perplexity": ("https://api.perplexity.ai", "sonar-pro", "PERPLEXITY_API_KEY"),
+    "deepseek": ("https://api.deepseek.com", "deepseek-chat", "DEEPSEEK_API_KEY"),
+    "fireworks": ("https://api.fireworks.ai/inference/v1", "accounts/fireworks/models/llama-v4-maverick-instruct", "FIREWORKS_API_KEY"),
+    "deepinfra": ("https://api.deepinfra.com/v1/openai", "meta-llama/Llama-4-Maverick-17B-128E-Instruct", "DEEPINFRA_API_KEY"),
+    "huggingface": ("https://router.huggingface.co/v1", "Qwen/Qwen2.5-VL-72B-Instruct", "HF_TOKEN"),
+    "sambanova": ("https://api.sambanova.ai/v1", "Meta-Llama-4-Maverick-17B-128E-Instruct", "SAMBANOVA_API_KEY"),
+    "github": ("https://models.github.ai/inference", "openai/gpt-4.1", "GITHUB_TOKEN"),
 }
 
 
@@ -71,12 +81,38 @@ class Config:
     stt_api_key: str | None = None
 
     def resolve(self) -> tuple[str, str, str]:
-        """Return (base_url, model, api_key) after applying presets and env vars."""
+        """Return (base_url, model, api_key) after applying presets and env vars.
+
+        Providers in PRESETS use their preset endpoint and default model. Anything
+        else (a custom provider, e.g. a private OpenAI-compatible endpoint) takes
+        its base URL and model from the config file, both of which are required.
+        """
         from opensky.bridges import BACKENDS
 
         if self.provider in BACKENDS:  # the vendor's CLI signs in; no key, its own default model
             return "", self.model or "", "subscription"
-        base, model, env = PRESETS.get(self.provider, PRESETS["openai"])
+        preset = PRESETS.get(self.provider)
+        if preset is None:
+            base = self.base_url or ""
+            model = self.model or ""
+            if not base:
+                raise ValueError(
+                    f"Set `base_url` for custom provider {self.provider!r}: "
+                    f"opensky init --provider {self.provider!r} --base-url <url>"
+                )
+            if not model:
+                raise ValueError(
+                    f"Set `model` for custom provider {self.provider!r}: "
+                    f"opensky init --provider {self.provider!r} --model <id>"
+                )
+            key = (
+                self.api_key
+                or os.environ.get("OPENSKY_API_KEY")
+                or _keychain(self.provider)
+                or "not-needed"
+            )
+            return base, model, key
+        base, model, env = preset
         key = (
             self.api_key
             or os.environ.get("OPENSKY_API_KEY")
