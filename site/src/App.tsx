@@ -36,6 +36,11 @@ function Nav() {
 function Hero() {
   return (
     <section className="hero" id="top">
+      {/* THESIS: Direct desktop command, not generic AI product. */}
+      {/* OWN-WORLD: Open sky, ruled lines, cool-blue controls, and the real app replay. */}
+      {/* STORY: The visitor sees, says, and acts; download remains immediate. */}
+      {/* FIRST VIEWPORT: Left-aligned command statement beside a live app replay. */}
+      {/* FORM: Atmospheric instrument panel with an asymmetrical command-and-proof layout. */}
       <div className="hero__frame">
         <div className="hero__sky" data-slot="hero-sky" data-alt="Towering white cumulus clouds in a deep blue sky">
           <img
@@ -54,7 +59,7 @@ function Hero() {
             <BlurText
               as="h1"
               className="hero__head"
-              text="Computer use, under an open sky."
+              text="Point. Speak. Let it happen."
               trigger="load"
               delay={60}
               stepDuration={0.5}
@@ -62,7 +67,7 @@ function Hero() {
               animationTo={[{ filter: 'blur(0px)', opacity: 1, y: 0 }]}
               easing={[0.16, 1, 0.3, 1]}
             />
-            <p className="lead">Say a task. OpenSky sees your screen and does the clicking.</p>
+            <p className="lead">OpenSky sees the app in front of you and turns a spoken or typed task into real actions.</p>
             <div className="actions">
               <Button kind="primary" href={INSTALLER}>Download for Windows</Button>
               <Button kind="secondary" href={REPO}>Read the source</Button>
@@ -75,6 +80,18 @@ function Hero() {
             </Tilt>
           </div>
         </div>
+      </div>
+    </section>
+  )
+}
+
+function ProofStrip() {
+  return (
+    <section className="proof" aria-label="OpenSky at a glance">
+      <div className="container proof__inner">
+        <p><strong>See</strong><span>the active app and its controls</span></p>
+        <p><strong>Ask</strong><span>by voice or by typing</span></p>
+        <p><strong>Control</strong><span>pause, take over, or stop anytime</span></p>
       </div>
     </section>
   )
@@ -247,6 +264,7 @@ export default function App() {
       <Nav />
       <main id="main">
         <Hero />
+        <ProofStrip />
         <ModesSection />
         <Stop />
         <Privacy />
