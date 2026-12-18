@@ -93,6 +93,7 @@ const MODELS = [
   { name: 'Google Gemini', model: 'gemini-2.5-flash', key: 'Free key' },
   { name: 'xAI', model: 'grok-4', key: 'Key' },
   { name: 'Groq', model: 'llama-4-scout', key: 'Key' },
+  { name: 'Sarvam', model: 'sarvam-105b', key: 'Free Key' },
   { name: 'Mistral', model: 'mistral-medium-latest', key: 'Key' },
   { name: 'Together', model: 'Qwen2.5-VL-72B', key: 'Key' },
   { name: 'OpenRouter', model: 'any vision model', key: 'Key' },

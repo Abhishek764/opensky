@@ -39,6 +39,7 @@ PRESETS: dict[str, tuple[str, str, str | None]] = {
     "fireworks": ("https://api.fireworks.ai/inference/v1", "accounts/fireworks/models/llama4-maverick-instruct-basic", "FIREWORKS_API_KEY"),
     "deepinfra": ("https://api.deepinfra.com/v1/openai", "meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8", "DEEPINFRA_API_KEY"),
     "github": ("https://models.github.ai/inference", "openai/gpt-4.1", "GITHUB_TOKEN"),
+    "sarvam": ("https://api.sarvam.ai/v1", "sarvam-105b", "SARVAM_API_KEY"),
 }
 
 
@@ -101,21 +102,20 @@ class Config:
                     f"Set `model` for custom provider {self.provider!r}: "
                     f"opensky init --provider {self.provider!r} --model <id>"
                 )
-            key = (
+            key = _clean(
                 self.api_key
                 or os.environ.get("OPENSKY_API_KEY")
                 or _keychain(self.provider)
-                or "not-needed"
-            )
+            ) or "not-needed"
             return base, model, key
         base, model, env = preset
-        key = (
+        key = _clean(
             self.api_key
             or os.environ.get("OPENSKY_API_KEY")
             or (os.environ.get(env) if env else None)
             or _keychain(self.provider)
-            or "not-needed"
-        )
+        ) or "not-needed"
+
         model = self.model or model
         if not model:
             raise ValueError(f"Set `model` for provider {self.provider!r}: opensky init --model <id>")
@@ -128,9 +128,11 @@ class Config:
 
     def resolve_stt(self) -> tuple[str, str]:
         base, _, key = self.resolve()
-        return self.stt_base_url or base, self.stt_api_key or _keychain("stt") or key
+        return self.stt_base_url or base, _clean(self.stt_api_key or _keychain("stt")) or key
 
-
+def _clean(key: str | None) -> str | None:
+    return key.strip() if key else key
+    
 def _keychain(name: str) -> str | None:
     from opensky.secrets import get_key
 
