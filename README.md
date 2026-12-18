@@ -327,6 +327,16 @@ OpenSky controls your real mouse and keyboard. Read this before you use it.
 
 Report security problems privately: see [SECURITY.md](SECURITY.md).
 
+## Troubleshooting
+
+OpenSky writes a rotating log to `~/.opensky/logs/opensky.log` (set `OPENSKY_HOME` to move it). The agent logs one line per model step showing where the step's time went, so you can tell whether a task is slow because of the model, the actions, or the screen settling:
+
+```
+step 1: model 4.80 s, actions 0.30 s, settle 0.35 s, screenshot 0.09 s
+```
+
+Set `OPENSKY_LOG_WORDS=1` to also log what was said (transcripts and answers) while debugging.
+
 ## Roadmap
 
 - [ ] Streaming voice: start acting while you are still talking
