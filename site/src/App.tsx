@@ -67,7 +67,7 @@ function Hero() {
               animationTo={[{ filter: 'blur(0px)', opacity: 1, y: 0 }]}
               easing={[0.16, 1, 0.3, 1]}
             />
-            <p className="lead">OpenSky sees the app in front of you and turns a spoken or typed task into real actions.</p>
+            <p className="lead">OpenSky sees the app in front of you and turns a spoken task into real actions.</p>
             <div className="actions">
               <Button kind="primary" href={INSTALLER}>Download for Windows</Button>
               <Button kind="secondary" href={REPO}>Read the source</Button>
@@ -90,7 +90,7 @@ function ProofStrip() {
     <section className="proof" aria-label="OpenSky at a glance">
       <div className="container proof__inner">
         <p><strong>See</strong><span>the active app and its controls</span></p>
-        <p><strong>Ask</strong><span>by voice or by typing</span></p>
+        <p><strong>Ask</strong><span>by voice</span></p>
         <p><strong>Control</strong><span>pause, take over, or stop anytime</span></p>
       </div>
     </section>
