@@ -293,8 +293,8 @@ class CliClient:
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
     def create(self, model: str | None, messages: list[dict], tools: list[dict] | None = None, **_) -> SimpleNamespace:
-        with tempfile.TemporaryDirectory(prefix="opensky-") as tmp:
-            work = Path(tmp)
+        work = Path(tempfile.mkdtemp(prefix="opensky-"))
+        try:
             prompt = render_prompt(messages, tools or [])
             (work / "prompt.txt").write_text(prompt, encoding="utf-8")
             image = None
@@ -304,4 +304,13 @@ class CliClient:
                 image.write_bytes(screen)
             argv = self.backend.argv(self.backend, work, image, model or self.backend.default_model)
             reply = self.run(argv, prompt, work)
+        finally:
+            # A CLI that timed out or left a child process behind can still hold
+            # this directory on Windows (WinError 32). Failing to remove a temp
+            # directory must not replace the reply, or the real error, with a
+            # cleanup error; the OS reclaims the temp folder later.
+            try:
+                shutil.rmtree(work, ignore_errors=True)
+            except OSError:
+                pass
         return SimpleNamespace(choices=[SimpleNamespace(message=parse_reply(reply))])
