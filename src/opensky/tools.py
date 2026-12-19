@@ -142,6 +142,9 @@ SCHEMAS: list[dict] = [
             "color": {"type": "string", "description": "text CSS color"},
         },
     ),
+    _fn("finish", "Call last, after the actions that complete the task, when you are sure they will work. "
+        "OpenSky runs them and ends the task without showing you the screen again.",
+        {"answer": {"type": "string", "description": "one or two short sentences for the user"}}, ["answer"]),
 ]
 
 
