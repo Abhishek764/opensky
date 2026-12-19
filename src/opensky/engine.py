@@ -27,7 +27,7 @@ from typing import Any, Callable
 
 from opensky import __version__, secrets
 from opensky.bridges import BACKENDS
-from opensky.config import PRESETS, Config, load_config, save_config
+from opensky.config import FREE_TIER_HINT, PRESETS, Config, load_config, save_config
 from opensky.logs import private
 from opensky.speech import VOICES, closing_caption
 
@@ -49,6 +49,7 @@ KEY_HELP = {
     "fireworks": "fireworks.ai/api-keys",
     "deepinfra": "deepinfra.com/dashboard?tab=api-keys",
     "github": "github.com/settings/personal-access-tokens",
+    "nvidia": "build.nvidia.com  (free credits)",
     "ollama": "No key: run `ollama serve`",
     "lmstudio": "No key: start the local server in LM Studio",
 }
@@ -56,6 +57,7 @@ LABELS = {
     "openai": "OpenAI", "anthropic": "Anthropic (Claude)", "gemini": "Google Gemini", "xai": "xAI Grok",
     "groq": "Groq", "mistral": "Mistral", "together": "Together AI", "openrouter": "OpenRouter",
     "fireworks": "Fireworks AI", "deepinfra": "DeepInfra", "github": "GitHub Models",
+    "nvidia": "NVIDIA (NIM)",
     "ollama": "Ollama (on this PC)", "lmstudio": "LM Studio (on this PC)",
 }
 def _base_url(value) -> str | None:
@@ -128,22 +130,30 @@ def providers(cfg: Config | None = None) -> list[dict]:
     """Every provider the settings screen offers, plans first.
 
     A provider the user configured themselves (any name, its own endpoint and
-    model) is listed too, so Settings can select it.
+    model) is listed too, so Settings can select it. Settings also offers an
+    empty "custom" row to type a new one into.
     """
     out = []
     for b in BACKENDS.values():
         out.append({"id": b.name, "label": b.label, "kind": "plan", "default_model": b.default_model or "",
-                    "installed": b.path() is not None, "sign_in": b.sign_in, "has_key": False, "help": ""})
+                    "installed": b.path() is not None, "sign_in": b.sign_in, "has_key": False, "help": "",
+                    "hint": "", "custom": False})
     for pid, (base, model, _) in sorted(PRESETS.items(), key=lambda kv: LABELS.get(kv[0], kv[0])):
         kind = "local" if pid in LOCAL_PROVIDERS else "api"
         out.append({"id": pid, "label": LABELS.get(pid, pid), "kind": kind, "default_model": model or "",
                     "base_url": base, "installed": True, "sign_in": "", "help": KEY_HELP.get(pid, ""),
+                    "hint": FREE_TIER_HINT.get(pid, ""), "custom": False,
                     "has_key": bool(secrets.get_key(pid))})
     if cfg is not None and cfg.provider not in BACKENDS and cfg.provider not in PRESETS:
         out.append({"id": cfg.provider, "label": cfg.provider, "kind": "api", "default_model": cfg.model or "",
                     "base_url": cfg.base_url or "", "installed": True, "sign_in": "", "help": "",
-                    "has_key": bool(secrets.get_key(cfg.provider))})
+                    "hint": "", "custom": True, "has_key": bool(secrets.get_key(cfg.provider))})
     return out
+
+
+def custom_provider_saved(cfg: Config) -> bool:
+    """True when the chosen provider is not on the list of built-in ones."""
+    return cfg.provider not in BACKENDS and cfg.provider not in PRESETS
 
 
 def is_ready(cfg: Config) -> bool:
@@ -299,7 +309,10 @@ class Engine:
             return []
         # OPENSKY_API_KEY belongs to the active provider: it never goes to an endpoint typed into the request.
         env = os.environ.get("OPENSKY_API_KEY") if active and not explicit else None
-        key = (msg.get("api_key") or "").strip() or env or secrets.get_key(provider) or ""
+        if explicit:
+            key = (msg.get("api_key") or "").strip()  # only a key typed for this endpoint, never a saved one
+        else:
+            key = (msg.get("api_key") or "").strip() or env or secrets.get_key(provider) or ""
         return list_models(base, key)
 
     def list_microphones(self, _msg: dict) -> list[str]:

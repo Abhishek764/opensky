@@ -1,21 +1,42 @@
+/* The one theme: a dark night sky with an aurora running through it.
+   Everything is a token here, so the bar, the Settings window and the beacon
+   agree without repeating a colour. */
+
 :root {
-  --paper: oklch(98.3% 0.014 85);
-  --paper-2: oklch(96.4% 0.018 85);
-  --paper-3: oklch(93.8% 0.02 85);
-  --card: oklch(99.4% 0.006 90);
-  --ink: oklch(23% 0.035 245);
-  --ink-2: oklch(36% 0.035 245);
-  --muted: oklch(50% 0.025 240);
-  --rule: oklch(89.5% 0.008 230);
-  --accent: oklch(50% 0.12 234);
-  --accent-hi: oklch(44% 0.12 236);
-  --accent-ink: oklch(99% 0.003 95);
-  --accent-soft: oklch(94% 0.025 220);
-  --focus: oklch(56% 0.14 234);
-  --error: oklch(52% 0.19 27);
-  --success: oklch(50% 0.12 150);
-  --warn-soft: oklch(95.5% 0.045 85);
-  --night: oklch(21% 0.04 250);
+  color-scheme: dark;
+
+  /* surfaces, from the deepest sky to the glass on top of it */
+  --void: oklch(15% 0.028 264);
+  --night: oklch(19.5% 0.032 264);
+  --night-2: oklch(23.5% 0.036 264);
+  --night-3: oklch(28% 0.04 264);
+  --card: oklch(22.5% 0.034 264 / 0.92);
+  --card-2: oklch(26.5% 0.038 264 / 0.9);
+  --rule: oklch(38% 0.035 264 / 0.55);
+  --rule-hi: oklch(52% 0.06 264 / 0.55);
+
+  /* text */
+  --ink: oklch(96.5% 0.008 250);
+  --ink-2: oklch(82% 0.015 255);
+  --muted: oklch(68% 0.022 258);
+  --faint: oklch(52% 0.025 260);
+
+  /* the aurora: cyan, blue and violet, used for accents and the glow */
+  --aurora-1: oklch(84% 0.13 195);
+  --aurora-2: oklch(70% 0.17 258);
+  --aurora-3: oklch(64% 0.2 300);
+  --accent: oklch(70% 0.16 255);
+  --accent-hi: oklch(76% 0.16 250);
+  --accent-ink: oklch(17% 0.03 264);
+  --accent-soft: oklch(38% 0.09 258 / 0.45);
+  --focus: oklch(80% 0.13 205);
+  --gradient: linear-gradient(115deg, var(--aurora-1), var(--aurora-2) 48%, var(--aurora-3));
+
+  --error: oklch(70% 0.19 22);
+  --error-soft: oklch(32% 0.09 22 / 0.5);
+  --success: oklch(80% 0.15 155);
+  --warn-soft: oklch(30% 0.05 85 / 0.85);
+
   --font-display: 'Funnel Display', ui-sans-serif, system-ui, sans-serif;
   --font-body: 'Funnel Sans', ui-sans-serif, system-ui, sans-serif;
   --radius-card: 22px;
@@ -24,8 +45,11 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-micro: 120ms;
   --dur-short: 220ms;
-  --shadow-card: 0 22px 48px -22px oklch(40% 0.09 230 / 0.45), 0 2px 6px -2px oklch(30% 0.05 230 / 0.18);
-  --edge-light: inset 0 1px 0 oklch(100% 0 0 / 0.9), inset 0 0 0 1px oklch(100% 0 0 / 0.55);
+
+  /* depth without the muddiness of pure black shadows */
+  --shadow-card: 0 28px 60px -24px oklch(6% 0.04 264 / 0.75), 0 3px 10px -4px oklch(8% 0.04 264 / 0.6);
+  --edge-light: inset 0 1px 0 oklch(100% 0 0 / 0.07), inset 0 0 0 1px oklch(100% 0 0 / 0.04);
+  --glow: 0 0 0 1px oklch(70% 0.16 255 / 0.35), 0 0 28px -6px oklch(70% 0.17 255 / 0.55);
 }
 
 *,
@@ -40,12 +64,28 @@ body {
   overflow-x: clip;
   font-family: var(--font-body);
   color: var(--ink);
+  background: var(--void);
   -webkit-font-smoothing: antialiased;
+}
+
+/* The aurora itself: two soft lights that never repeat a flat colour. Placed on
+   the page rather than the card, so the glass has something to blur. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: -20%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(42% 36% at 18% 12%, oklch(60% 0.19 265 / 0.3), transparent 70%),
+    radial-gradient(36% 32% at 84% 22%, oklch(62% 0.2 305 / 0.22), transparent 72%),
+    radial-gradient(48% 40% at 62% 96%, oklch(72% 0.15 195 / 0.16), transparent 70%);
 }
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -59,6 +99,11 @@ button {
   outline-offset: 2px;
 }
 
+::selection {
+  background: oklch(70% 0.17 258 / 0.45);
+  color: var(--ink);
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -68,16 +113,18 @@ button {
   padding: 0 18px;
   border: 1px solid var(--rule);
   border-radius: var(--radius-pill);
-  background: var(--card);
+  background: var(--night-2);
   font-weight: 600;
   transition:
     transform var(--dur-micro) var(--ease-out),
     background-color var(--dur-micro) var(--ease-out),
-    border-color var(--dur-micro) var(--ease-out);
+    border-color var(--dur-micro) var(--ease-out),
+    box-shadow var(--dur-micro) var(--ease-out);
 }
 
 .btn:hover {
-  border-color: var(--ink-2);
+  border-color: var(--rule-hi);
+  background: var(--night-3);
 }
 
 .btn:active {
@@ -90,14 +137,16 @@ button {
 }
 
 .btn--primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  border: 0;
+  background: var(--gradient);
   color: var(--accent-ink);
+  box-shadow: 0 10px 24px -12px oklch(70% 0.17 258 / 0.8);
 }
 
 .btn--primary:hover {
-  background: var(--accent-hi);
-  border-color: var(--accent-hi);
+  background: var(--gradient);
+  box-shadow: 0 14px 30px -12px oklch(70% 0.17 258 / 0.95);
+  filter: brightness(1.06);
 }
 
 kbd {
@@ -106,8 +155,8 @@ kbd {
   padding: 2px 7px;
   border-radius: 6px;
   border: 1px solid var(--rule);
-  background: var(--paper-2);
-  color: var(--muted);
+  background: var(--night-3);
+  color: var(--ink-2);
 }
 
 @media (prefers-reduced-motion: reduce) {

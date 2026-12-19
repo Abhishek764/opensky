@@ -26,11 +26,28 @@ const nav = $('.providers');
 const keyInput = $<HTMLInputElement>('#api_key');
 const modelInput = $<HTMLInputElement>('#model');
 const baseInput = $<HTMLInputElement>('#base_url');
+const nameInput = $<HTMLInputElement>('#provider_name');
+const hint = $('.hint');
 const speed = $<HTMLInputElement>('#mouse_speed');
 const hotkey = $<HTMLInputElement>('#hotkey');
 const microphone = $<HTMLSelectElement>('#microphone');
 const message = $('.message');
 $<HTMLImageElement>('.top__logo').src = logo;
+
+// The last row of the provider list: it clears the fields so a new endpoint can be typed in.
+const CUSTOM: Provider = {
+  id: '',
+  label: 'Add your own endpoint',
+  kind: 'api',
+  default_model: '',
+  base_url: '',
+  installed: true,
+  sign_in: '',
+  help: 'Any server that speaks the OpenAI Chat Completions API, with image input and tool calls.',
+  hint: '',
+  custom: true,
+  has_key: false,
+};
 
 let settings: Settings | null = null;
 let selected: Provider;
@@ -74,52 +91,73 @@ function renderNav(): void {
     heading.textContent = title;
     nav.append(heading);
     for (const provider of settings.providers.filter((p) => p.kind === kind)) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'provider';
-      button.dataset.id = provider.id;
-      button.setAttribute('aria-current', String(provider.id === selected.id));
-      const name = document.createElement('span');
-      name.className = 'provider__name';
-      name.textContent = provider.label;
-      button.append(name);
-      const ready = provider.kind === 'plan' ? provider.installed : provider.kind === 'api' ? provider.has_key : false;
-      if (provider.kind !== 'local') {
-        const mark = document.createElement('span');
-        mark.className = ready ? 'provider__mark' : 'provider__mark provider__mark--off';
-        mark.textContent = ready ? (provider.kind === 'plan' ? 'installed' : 'key saved') : provider.kind === 'plan' ? 'not installed' : '';
-        button.append(mark);
-      }
-      nav.append(button);
+      nav.append(navRow(provider));
     }
   }
+  nav.append(navRow(CUSTOM));
+}
+
+function navRow(provider: Provider): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = provider.custom ? 'provider provider--custom' : 'provider';
+  button.dataset.id = provider.id;
+  button.setAttribute('aria-current', String(provider.id === selected.id && provider.custom === selected.custom));
+  const name = document.createElement('span');
+  name.className = 'provider__name';
+  name.textContent = provider.label;
+  button.append(name);
+  if (provider !== CUSTOM && provider.kind !== 'local') {
+    const ready = provider.kind === 'plan' ? provider.installed : provider.has_key;
+    const mark = document.createElement('span');
+    mark.className = ready ? 'provider__mark' : 'provider__mark provider__mark--off';
+    mark.textContent = ready ? (provider.kind === 'plan' ? 'installed' : 'key saved') : provider.kind === 'plan' ? 'not installed' : '';
+    button.append(mark);
+  }
+  return button;
 }
 
 function select(provider: Provider): void {
   selected = provider;
-  const current = provider.id === settings?.config.provider;
+  const current = !provider.custom && provider.id === settings?.config.provider;
   form.dataset.kind = provider.kind;
+  form.dataset.custom = String(provider.custom);
   $('.detail__title').textContent = provider.label;
-  $('.detail__lead').textContent = LEAD[provider.kind];
+  $('.detail__lead').textContent = provider.custom
+    ? 'Point OpenSky at any OpenAI-compatible endpoint. Give it a name you will recognise, the URL of its /v1 root, and a model that sees images and calls tools.'
+    : LEAD[provider.kind];
   modelInput.value = current ? (settings?.config.model ?? '') : '';
   modelInput.placeholder = provider.default_model || 'Default model';
   baseInput.value = current ? (settings?.config.base_url ?? '') : '';
   baseInput.placeholder = provider.base_url || 'https://';
+  nameInput.value = provider.custom && current ? provider.id : '';
+  nameInput.placeholder = 'acme';
   keyInput.value = '';
-  keyInput.placeholder = provider.has_key ? 'Saved in your credential store. Paste a new key to replace it.' : 'Paste your key';
+  keyInput.placeholder = provider.has_key
+    ? 'Saved in your credential store. Paste a new key to replace it.'
+    : provider.kind === 'local'
+      ? 'No key needed'
+      : 'Paste your key';
   $<HTMLDataListElement>('#models').replaceChildren();
+
+  hint.hidden = !provider.hint;
+  hint.textContent = provider.hint ? `No key yet? There is a ${provider.hint}.` : '';
 
   const help = $('.key-help');
   help.replaceChildren();
-  const site = provider.help.split(/\s+/)[0];
-  if (site && site.includes('.')) {
-    const link = document.createElement('a');
-    link.href = `https://${site}`;
-    link.target = '_blank';
-    link.rel = 'noreferrer';
-    link.textContent = site;
-    help.append('Get a key at ', link, provider.help.slice(site.length));
-  } else help.textContent = provider.help;
+  if (provider.custom) {
+    help.textContent = 'Optional: local servers usually need none. The key is kept in your OS credential store, never in the config file.';
+  } else {
+    const site = provider.help.split(/\s+/)[0];
+    if (site && site.includes('.')) {
+      const link = document.createElement('a');
+      link.href = `https://${site}`;
+      link.target = '_blank';
+      link.rel = 'noreferrer';
+      link.textContent = site;
+      help.append('Get a key at ', link, provider.help.slice(site.length));
+    } else help.textContent = provider.help;
+  }
 
   if (provider.kind === 'plan') {
     const badge = $('.badge');
@@ -207,10 +245,15 @@ hotkey.addEventListener('keydown', (event) => {
 });
 
 async function fetchModels(): Promise<void> {
+  const provider = selected.custom && !nameInput.value.trim() ? '' : (providerId() || selected.id);
+  if (selected.custom && !baseInput.value.trim()) {
+    say('Type the endpoint URL first, then fetch its models.', 'error');
+    return;
+  }
   say('Asking the provider for its models…');
   try {
     const models = (await api.request('models.list', {
-      provider: selected.id,
+      provider,
       api_key: keyInput.value,
       base_url: baseInput.value,
     })) as string[];
@@ -222,13 +265,23 @@ async function fetchModels(): Promise<void> {
   }
 }
 
+/** The name a custom provider is saved under; the built-in id when it is not custom. */
+function providerId(): string {
+  const typed = nameInput.value.trim().toLowerCase();
+  if (selected.custom) return typed.replace(/[^a-z0-9_-]+/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 40) || 'custom';
+  return selected.id;
+}
+
 async function save(): Promise<void> {
   const button = $<HTMLButtonElement>('button[type="submit"]');
   button.disabled = true;
-  say('Saving…');
   try {
+    if (selected.custom && !baseInput.value.trim()) {
+      throw new Error('Type the endpoint URL for your own provider.');
+    }
+    say('Saving…');
     const result = (await api.request('settings.save', {
-      provider: selected.id,
+      provider: providerId(),
       model: modelInput.value,
       base_url: baseInput.value,
       api_key: keyInput.value,
@@ -267,6 +320,7 @@ api.onEvent((event) => {
 
 nav.addEventListener('click', (event) => {
   const id = (event.target as HTMLElement).closest<HTMLElement>('.provider')?.dataset.id;
+  if (id === '') return select(CUSTOM);
   const provider = settings?.providers.find((p) => p.id === id);
   if (provider) select(provider);
 });
