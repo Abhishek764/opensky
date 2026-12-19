@@ -56,6 +56,25 @@ def test_init_still_names_the_key_variable_for_an_api_provider(capsys):
     assert "GEMINI_API_KEY" in capsys.readouterr().out
 
 
+def test_init_mentions_the_free_key_for_a_provider_that_has_one(capsys):
+    assert main(["init", "--provider", "nvidia"]) == 0
+    out = capsys.readouterr().out
+    assert "NVIDIA_API_KEY" in out
+    assert "build.nvidia.com" in out  # where to get a free key
+    assert "No key yet?" in out
+
+
+def test_init_does_not_promise_a_free_tier_where_there_is_none(capsys):
+    assert main(["init", "--provider", "openai"]) == 0
+    assert "No key yet?" not in capsys.readouterr().out
+
+
+def test_init_keeps_a_custom_endpoint_and_its_model():
+    assert main(["init", "--provider", "acme", "--base-url", "https://api.acme.example/v1", "--model", "acme-v1"]) == 0
+    cfg = load_config()
+    assert (cfg.provider, cfg.base_url, cfg.model) == ("acme", "https://api.acme.example/v1", "acme-v1")
+
+
 def test_doctor_pings_a_plan_through_its_cli(monkeypatch, capsys):
     installed(monkeypatch, "opencode")
     monkeypatch.setattr("opensky.llm.make_client",

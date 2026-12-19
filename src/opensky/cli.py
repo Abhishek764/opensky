@@ -13,7 +13,7 @@ import sys
 
 from opensky import __version__
 from opensky.bridges import BACKENDS
-from opensky.config import PRESETS, config_file, load_config, save_config
+from opensky.config import FREE_TIER_HINT, PRESETS, config_file, load_config, save_config
 
 
 def _cmd_run(args) -> int:
@@ -88,6 +88,8 @@ def _cmd_init(args) -> int:
         print("If your endpoint needs a key, set OPENSKY_API_KEY or save the key in Settings.")
     elif env := PRESETS[cfg.provider][2]:  # None: a local server, which needs no key
         print(f"Set your API key in the {env} environment variable (or OPENSKY_API_KEY).")
+    if hint := FREE_TIER_HINT.get(cfg.provider):
+        print(f"No key yet? There is a {hint}.")
     return 0
 
 
