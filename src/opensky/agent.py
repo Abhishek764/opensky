@@ -307,7 +307,7 @@ class Agent:
                     answer = turn.content.strip() or "Done."
                     self.on_event("answer", answer)
                     return answer
-                if turn.done and all_ok and self._notes.empty():  # finish, or the model said these calls finish it: no checking turn
+                if turn.done and all_ok and self._notes.empty() and not self._held():  # finish, or the model said these calls finish it: no checking turn
                     answer = finish_answer or turn.content.strip() or "Done."
                     self.on_event("answer", answer)
                     return answer

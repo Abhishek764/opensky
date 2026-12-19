@@ -542,3 +542,33 @@ def test_finish_with_pending_steering_forces_checking_turn(executor):
     second = client.requests[1]["messages"]
     heard = [m for m in second if "no, the other one" in _texts(m)]
     assert len(heard) == 1 and heard[0]["role"] == "user"
+
+
+def test_finish_during_takeover_forces_checking_turn(executor):
+    """An active takeover hold at completion forces a checking turn instead of ending."""
+    now = [0.0]
+    client = FakeClient([
+        reply(calls=[tool_call("c1", "click", json.dumps({"x": 1, "y": 2})),
+                     tool_call("c2", "finish", json.dumps({"answer": "Opened it."}))]),
+        reply("OK, resuming."),
+    ])
+    shots = []
+
+    def capture():
+        shots.append(make_shot())
+        return shots[-1]
+
+    box = ToolBox(executor, capture=capture, sleep=lambda s: now.__setitem__(0, now[0] + s))
+    agent = Agent(client, "test-model", box, clock=lambda: now[0])
+    real_click = executor.click
+
+    def click_and_hold(*a):
+        real_click(*a)
+        agent.hold(1.5)  # user grabs the mouse mid-turn
+
+    executor.click = click_and_hold
+    assert agent.run("open notepad") == "OK, resuming."
+    assert len(client.requests) == 2  # the takeover forces a checking turn
+    second = client.requests[1]["messages"]
+    heard = [m for m in second if "user used the computer" in _texts(m)]
+    assert len(heard) == 1 and heard[0]["role"] == "user"
