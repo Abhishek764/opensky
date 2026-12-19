@@ -175,6 +175,58 @@ def test_settings_list_plans_first_and_flag_saved_keys(no_keychain):
     assert "installed" in by_id["chatgpt"]
 
 
+def test_nvidia_is_offered_as_an_api_provider_with_a_vision_model():
+    shell = Shell(cfg=Config(provider="nvidia"))
+    shell.send(type="settings.get", id=1)
+    by_id = {p["id"]: p for p in shell.reply_to(1)["result"]["providers"]}
+    nvidia = by_id["nvidia"]
+    assert nvidia["kind"] == "api"
+    assert nvidia["default_model"] == "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    assert nvidia["base_url"] == "https://integrate.api.nvidia.com/v1"
+    assert nvidia["custom"] is False
+    assert "build.nvidia.com" in nvidia["help"]
+    assert "free" in nvidia["hint"]
+
+
+def test_nvidia_resolves_its_key_from_the_environment(monkeypatch):
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test")
+    base, model, key = Config(provider="nvidia").resolve()
+    assert base == "https://integrate.api.nvidia.com/v1"
+    assert model == "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    assert key == "nvapi-test"
+
+
+def test_free_tier_hints_are_listed_for_the_providers_that_have_one():
+    shell = Shell()
+    shell.send(type="settings.get", id=1)
+    by_id = {p["id"]: p for p in shell.reply_to(1)["result"]["providers"]}
+    assert "free" in by_id["gemini"]["hint"]
+    assert by_id["openai"]["hint"] == ""  # no free tier: nothing to promise
+
+
+def test_a_saved_custom_provider_is_marked_custom():
+    shell = Shell(cfg=Config(provider="openai"))
+    shell.send(type="settings.save", id=1, provider="on-prem", base_url="http://localhost:8080/v1",
+               model="local-v1")
+    shell.reply_to(1)
+    shell.send(type="settings.get", id=2)
+    by_id = {p["id"]: p for p in shell.reply_to(2)["result"]["providers"]}
+    assert by_id["on-prem"]["custom"] is True
+    assert by_id["openai"]["custom"] is False
+
+
+def test_a_typed_endpoint_never_receives_another_providers_saved_key(monkeypatch, no_keychain):
+    import opensky.llm
+
+    sent = []
+    monkeypatch.setattr(opensky.llm, "list_models", lambda base, key: sent.append((base, key)) or ["m"])
+    no_keychain["acme"] = "sk-saved"
+    shell = Shell(cfg=Config(provider="acme", base_url="http://localhost:9999/v1", model="m"))
+    shell.send(type="models.list", id=1, provider="acme", base_url="https://someone-else.example/v1")
+    shell.reply_to(1)
+    assert sent == [("https://someone-else.example/v1", "")]  # the saved key stays with its own endpoint
+
+
 def test_a_custom_provider_can_be_saved_with_its_own_key_and_base_url(no_keychain):
     shell = Shell(cfg=Config(provider="openai"))
     shell.send(type="settings.save", id=1, provider="acme", base_url="http://localhost:9999/v1",
