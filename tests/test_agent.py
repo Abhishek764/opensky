@@ -512,10 +512,33 @@ def test_streamed_finish_ends_in_one_step(executor):
 
 
 def test_finish_is_not_an_unknown_tool(executor):
-    """finish is a known tool schema, and ToolBox.call never reports it as unknown."""
+    """finish is a known tool schema, and ToolBox.call handles it instead of falling through."""
     from opensky.tools import ToolBox, TOOL_NAMES
 
     assert "finish" in TOOL_NAMES
     box = ToolBox(executor, capture=make_shot)
     result = box.call("finish", {"answer": "x"})
-    assert not result.text.startswith("Unknown tool")
+    assert result.text == "Finished."
+    assert result.ok
+
+
+def test_finish_with_pending_steering_forces_checking_turn(executor):
+    """A note spoken during a finish turn forces a checking turn instead of ending silently."""
+    client = FakeClient([
+        reply(calls=[tool_call("c1", "click", json.dumps({"x": 1, "y": 2})),
+                     tool_call("c2", "finish", json.dumps({"answer": "Opened it."}))]),
+        reply("OK, doing the other one."),
+    ])
+    agent, _ = make_agent(client, executor)
+    real_click = executor.click
+
+    def click_and_steer(*a):
+        real_click(*a)
+        agent.steer("no, the other one")
+
+    executor.click = click_and_steer
+    assert agent.run("open notepad") == "OK, doing the other one."
+    assert len(client.requests) == 2  # the note forces a checking turn
+    second = client.requests[1]["messages"]
+    heard = [m for m in second if "no, the other one" in _texts(m)]
+    assert len(heard) == 1 and heard[0]["role"] == "user"

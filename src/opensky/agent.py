@@ -271,14 +271,18 @@ class Agent:
                         all_ok = False
                         continue
                     if call.function.name == "finish":  # finish ends the task without another look at the screen
-                        turn.done = True
                         try:
                             finish_args = json.loads(call.function.arguments or "{}")
                         except json.JSONDecodeError:
                             finish_args = {}
-                        if isinstance(finish_args, dict) and finish_args.get("answer"):
-                            finish_answer = finish_args["answer"]
-                        replies.append((call.id, "ok"))  # OpenAI protocol needs a tool message for every call
+                        answer = finish_args.get("answer") if isinstance(finish_args, dict) else None
+                        if isinstance(answer, str) and answer.strip():
+                            turn.done = True
+                            finish_answer = answer.strip()
+                            replies.append((call.id, "ok"))  # OpenAI protocol needs a tool message for every call
+                        else:  # malformed finish: record a failed reply and allow a recovery turn
+                            replies.append((call.id, "Error: finish needs a non-empty string 'answer'."))
+                            all_ok = False
                         continue
                     action_start = self.clock()
                     result = self._run_call(call)
@@ -303,7 +307,7 @@ class Agent:
                     answer = turn.content.strip() or "Done."
                     self.on_event("answer", answer)
                     return answer
-                if turn.done and all_ok:  # finish, or the model said these calls finish it: no checking turn
+                if turn.done and all_ok and self._notes.empty():  # finish, or the model said these calls finish it: no checking turn
                     answer = finish_answer or turn.content.strip() or "Done."
                     self.on_event("answer", answer)
                     return answer
@@ -399,4 +403,6 @@ class Agent:
                 self.stop_event.set()
                 raise Stopped() from e
             self.on_event("error", f"{name}: {e}")
-            return ToolResult(f"Error running {name}: {type(e).__name__}: {e}", ok=False)
+            # acted=True so the loop settles and captures a fresh screenshot
+            # after a raising action, while ok=False still forces a checking turn.
+            return ToolResult(f"Error running {name}: {type(e).__name__}: {e}", ok=False, acted=True)

@@ -327,6 +327,10 @@ class ToolBox:
             self.sleep(min(max(float(args.get("seconds", 1)), 0), 10))
             return ToolResult("Waited.", acted=True)
 
+        if name == "finish":
+            # finish is intercepted by Agent._loop before ToolBox.call; this branch
+            # is only reached if something calls it directly.
+            return ToolResult("Finished.")
         if name == "screenshot":
             return ToolResult("Here is the screen.", screenshot=self.look())
 
