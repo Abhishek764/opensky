@@ -28,6 +28,7 @@ const modelInput = $<HTMLInputElement>('#model');
 const baseInput = $<HTMLInputElement>('#base_url');
 const nameInput = $<HTMLInputElement>('#provider_name');
 const hint = $('.hint');
+const endpoint = $<HTMLDetailsElement>('.endpoint');
 const speed = $<HTMLInputElement>('#mouse_speed');
 const hotkey = $<HTMLInputElement>('#hotkey');
 const microphone = $<HTMLSelectElement>('#microphone');
@@ -102,7 +103,7 @@ function navRow(provider: Provider): HTMLButtonElement {
   button.type = 'button';
   button.className = provider.custom ? 'provider provider--custom' : 'provider';
   button.dataset.id = provider.id;
-  button.setAttribute('aria-current', String(provider.id === selected.id && provider.custom === selected.custom));
+  button.setAttribute('aria-current', String(provider === selected));
   const name = document.createElement('span');
   name.className = 'provider__name';
   name.textContent = provider.label;
@@ -119,7 +120,7 @@ function navRow(provider: Provider): HTMLButtonElement {
 
 function select(provider: Provider): void {
   selected = provider;
-  const current = !provider.custom && provider.id === settings?.config.provider;
+  const current = provider.id === settings?.config.provider; // never true for the empty CUSTOM row
   form.dataset.kind = provider.kind;
   form.dataset.custom = String(provider.custom);
   $('.detail__title').textContent = provider.label;
@@ -130,8 +131,8 @@ function select(provider: Provider): void {
   modelInput.placeholder = provider.default_model || 'Default model';
   baseInput.value = current ? (settings?.config.base_url ?? '') : '';
   baseInput.placeholder = provider.base_url || 'https://';
-  nameInput.value = provider.custom && current ? provider.id : '';
-  nameInput.placeholder = 'acme';
+  nameInput.value = provider.custom ? provider.id : '';
+  endpoint.open = provider.custom || Boolean(baseInput.value);
   keyInput.value = '';
   keyInput.placeholder = provider.has_key
     ? 'Saved in your credential store. Paste a new key to replace it.'
@@ -245,7 +246,6 @@ hotkey.addEventListener('keydown', (event) => {
 });
 
 async function fetchModels(): Promise<void> {
-  const provider = selected.custom && !nameInput.value.trim() ? '' : (providerId() || selected.id);
   if (selected.custom && !baseInput.value.trim()) {
     say('Type the endpoint URL first, then fetch its models.', 'error');
     return;
@@ -253,7 +253,7 @@ async function fetchModels(): Promise<void> {
   say('Asking the provider for its models…');
   try {
     const models = (await api.request('models.list', {
-      provider,
+      provider: providerId(),
       api_key: keyInput.value,
       base_url: baseInput.value,
     })) as string[];
@@ -265,20 +265,18 @@ async function fetchModels(): Promise<void> {
   }
 }
 
-/** The name a custom provider is saved under; the built-in id when it is not custom. */
+/** The name a custom provider is saved under, as the engine accepts it; the built-in id otherwise. */
 function providerId(): string {
-  const typed = nameInput.value.trim().toLowerCase();
-  if (selected.custom) return typed.replace(/[^a-z0-9_-]+/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 40) || 'custom';
-  return selected.id;
+  if (!selected.custom) return selected.id;
+  return nameInput.value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 40);
 }
 
 async function save(): Promise<void> {
   const button = $<HTMLButtonElement>('button[type="submit"]');
   button.disabled = true;
   try {
-    if (selected.custom && !baseInput.value.trim()) {
-      throw new Error('Type the endpoint URL for your own provider.');
-    }
+    if (selected.custom && !providerId()) throw new Error('Give your endpoint a name.');
+    if (selected.custom && !baseInput.value.trim()) throw new Error('Type the endpoint URL for your own provider.');
     say('Saving…');
     const result = (await api.request('settings.save', {
       provider: providerId(),

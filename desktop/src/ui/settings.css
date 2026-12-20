@@ -459,11 +459,3 @@ summary:hover {
 [data-custom='true'] .custom-only {
   display: block;
 }
-
-[data-custom='true'] p.hint {
-  display: inline-flex;
-}
-
-[data-custom='true'] p.hint[hidden] {
-  display: none;
-}

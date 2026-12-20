@@ -297,14 +297,12 @@ class Engine:
         provider = msg.get("provider")
         if provider in BACKENDS:
             return []
-        explicit = _base_url(msg.get("base_url"))
         active = provider == self.cfg.provider
-        if explicit:
-            base = explicit
-        elif active and self.cfg.base_url:  # the active provider's own endpoint, never another provider's
-            base = self.cfg.base_url
-        else:
-            base = PRESETS[provider][0] if provider in PRESETS else ""
+        # the provider's own endpoint: its saved one when active, else its preset's
+        own = (self.cfg.base_url if active else None) or (PRESETS[provider][0] if provider in PRESETS else "")
+        typed = _base_url(msg.get("base_url"))
+        explicit = typed if typed and typed != own else None
+        base = explicit or own
         if not base:
             return []
         # OPENSKY_API_KEY belongs to the active provider: it never goes to an endpoint typed into the request.

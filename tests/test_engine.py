@@ -164,6 +164,18 @@ def test_fetching_models_sends_the_env_key_only_to_the_active_provider(monkeypat
                     ("https://api.openai.com/v1", "")]
 
 
+def test_fetching_models_with_a_providers_own_endpoint_typed_in_uses_its_saved_key(monkeypatch, no_keychain):
+    import opensky.llm
+
+    sent = []
+    monkeypatch.setattr(opensky.llm, "list_models", lambda base, key: sent.append((base, key)) or ["m"])
+    no_keychain["acme"] = "sk-acme"
+    shell = Shell(cfg=Config(provider="acme", base_url="http://localhost:9999/v1", model="m"))
+    shell.send(type="models.list", id=1, provider="acme", base_url="http://localhost:9999/v1")
+    shell.reply_to(1)
+    assert sent == [("http://localhost:9999/v1", "sk-acme")]  # Settings shows the saved URL; it is not a new one
+
+
 def test_settings_list_plans_first_and_flag_saved_keys(no_keychain):
     no_keychain["groq"] = "gsk"
     shell = Shell()
