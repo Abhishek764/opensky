@@ -11,6 +11,7 @@ while it is still writing the next.
 from __future__ import annotations
 
 import json
+import logging
 import queue
 import threading
 import time
@@ -20,6 +21,8 @@ from typing import Callable, Iterator
 from opensky import elements as uia
 from opensky import safety
 from opensky.tools import APP_START, ToolBox, ToolResult
+
+log = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """You are OpenSky, an assistant that operates the user's computer for them.
 {scale}
@@ -226,12 +229,23 @@ class Agent:
             self.on_event("status", "Stopped")
             return "Stopped."
 
+    def _log_step(self, step: int, model: float, actions: float, settle: float, screenshot: float) -> None:
+        """One line per model step: where the step's time went, from the injected clock."""
+        log.info(
+            "step %s: model %.2f s, actions %.2f s, settle %.2f s, screenshot %.2f s",
+            step, model, actions, settle, screenshot,
+        )
+
     def _loop(self) -> str:
+        step = 0
         for _ in range(self.max_steps):
+            step += 1
             self._check_stop()
             self._catch_up()
             self._prune_images()
             self.on_event("status", "Thinking…")
+
+            model_start = self.clock()
             turn = Turn(self.client.chat.completions.create(
                 model=self.model,
                 messages=self.messages,
@@ -240,6 +254,7 @@ class Agent:
             ))
             acted, slow, all_ok, told = False, False, True, False
             shots, replies = [], []
+            action_time = 0.0
             try:
                 for call in turn:  # each call runs as soon as the model has finished writing it
                     self._check_stop()
@@ -250,7 +265,9 @@ class Agent:
                         replies.append((call.id, TOOK_OVER))
                         all_ok = False
                         continue
+                    action_start = self.clock()
                     result = self._run_call(call)
+                    action_time += self.clock() - action_start
                     acted = acted or result.acted
                     slow = slow or result.slow
                     all_ok = all_ok and result.ok
@@ -260,25 +277,36 @@ class Agent:
             finally:  # the calls that ran are on record even when the user stops the task part-way
                 turn.close()
                 self._record(turn, replies)
+            # model time excludes the time spent running tool calls
+            model_time = self.clock() - model_start - action_time
             self._check_stop()
 
-            if not turn.calls:
-                answer = turn.content.strip() or "Done."
-                self.on_event("answer", answer)
-                return answer
-            if turn.done and all_ok:  # the model said these calls finish it: no checking turn
-                answer = turn.content.strip() or "Done."
-                self.on_event("answer", answer)
-                return answer
-            if acted and not self._held():
-                if slow:
-                    shots.append(self.toolbox.settle(max(self.settle_seconds, APP_START + 1), APP_START))
-                else:
-                    shots.append(self.toolbox.settle(self.settle_seconds))
-                self._check_stop()
-            if not self._held():
-                for shot in shots[-1:]:
-                    self.messages.append(self._image_message("Screen now", shot))
+            settle_time = 0.0
+            screenshot_time = 0.0
+            try:
+                if not turn.calls:
+                    answer = turn.content.strip() or "Done."
+                    self.on_event("answer", answer)
+                    return answer
+                if turn.done and all_ok:  # the model said these calls finish it: no checking turn
+                    answer = turn.content.strip() or "Done."
+                    self.on_event("answer", answer)
+                    return answer
+                if acted and not self._held():
+                    settle_start = self.clock()
+                    if slow:
+                        shots.append(self.toolbox.settle(max(self.settle_seconds, APP_START + 1), APP_START))
+                    else:
+                        shots.append(self.toolbox.settle(self.settle_seconds))
+                    settle_time = self.clock() - settle_start
+                    self._check_stop()
+                if not self._held():
+                    screenshot_start = self.clock()
+                    for shot in shots[-1:]:
+                        self.messages.append(self._image_message("Screen now", shot))
+                    screenshot_time = self.clock() - screenshot_start
+            finally:  # log every completed step, even when the user stops during settling
+                self._log_step(step, model_time, action_time, settle_time, screenshot_time)
 
         self.on_event("answer", "I hit my step limit. Tell me how to continue.")
         return "I hit my step limit. Tell me how to continue."

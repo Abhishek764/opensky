@@ -209,6 +209,7 @@ API, so any model with **vision and tool calling** works.
 | Fireworks AI | `fireworks` | `FIREWORKS_API_KEY` | default Llama 4 Maverick |
 | DeepInfra | `deepinfra` | `DEEPINFRA_API_KEY` | default Llama 4 Maverick |
 | GitHub Models | `github` | `GITHUB_TOKEN` | default `openai/gpt-4.1` |
+| NVIDIA (NIM) | `nvidia` | `NVIDIA_API_KEY` | default `nvidia/nemotron-3.5-super-vl-120b-a12b`; free credits at build.nvidia.com |
 | Ollama | `ollama` | none | local; default `qwen3-vl:8b-instruct`. Pick one that lists both *vision* and *tools* |
 | LM Studio | `lmstudio` | none | local |
 
@@ -255,6 +256,11 @@ export OPENSKY_API_KEY=...
 override the config file. A custom provider can also keep its key in your OS
 credential store (enter it in Settings and save). The Settings screen's
 **Fetch models** works for custom providers too, using the endpoint you configured.
+
+In Settings, **Add your own endpoint** is the same thing without a terminal:
+pick it at the bottom of the provider list, give it a name, paste the URL of
+its `/v1` root and fetch its models. A saved custom provider stays in the list
+so you can switch back to it later.
 
 To hear the on-screen captions as well as read them, add the `speak` extra:
 `pip install -e ".[voice,speak]"`. A natural English voice
@@ -326,6 +332,16 @@ OpenSky controls your real mouse and keyboard. Read this before you use it.
 - It only opens `http`, `https` and `mailto` links, never other URL schemes.
 
 Report security problems privately: see [SECURITY.md](SECURITY.md).
+
+## Troubleshooting
+
+OpenSky writes a rotating log to `~/.opensky/logs/opensky.log` (set `OPENSKY_HOME` to move it). The agent logs one line per model step showing where the step's time went, so you can tell whether a task is slow because of the model, the actions, or the screen settling:
+
+```
+step 1: model 4.80 s, actions 0.30 s, settle 0.35 s, screenshot 0.09 s
+```
+
+Set `OPENSKY_LOG_WORDS=1` to also log what was said (transcripts and answers) while debugging.
 
 ## Roadmap
 

@@ -40,6 +40,14 @@ PRESETS: dict[str, tuple[str, str, str | None]] = {
     "deepinfra": ("https://api.deepinfra.com/v1/openai", "meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8", "DEEPINFRA_API_KEY"),
     "github": ("https://models.github.ai/inference", "openai/gpt-4.1", "GITHUB_TOKEN"),
     "sarvam": ("https://api.sarvam.ai/v1", "sarvam-105b", "SARVAM_API_KEY"),
+    "nvidia": ("https://integrate.api.nvidia.com/v1", "nvidia/nemotron-3.5-super-vl-120b-a12b", "NVIDIA_API_KEY"),
+}
+
+# Printed (and shown in Settings) as the quickest way in: a free key, no card.
+FREE_TIER_HINT = {
+    "gemini": "free tier at aistudio.google.com/apikey",
+    "nvidia": "free credits at build.nvidia.com",
+    "github": "free with a GitHub account at models.github.ai",
 }
 
 

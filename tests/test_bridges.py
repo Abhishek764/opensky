@@ -75,6 +75,40 @@ def test_a_cli_that_fails_quietly_is_an_error_not_a_finished_task(executor):
         agent.run("open my email")
 
 
+def locked_temp_dir(monkeypatch, tmp_path):
+    # What Windows raises when a leftover CLI process still holds the temp
+    # directory: cleanup fails with WinError 32 (a PermissionError). The
+    # stubbed cleanup leaves the directory behind, so create it under
+    # tmp_path where pytest's retention cleanup can reclaim it.
+    def rmtree(*args, **kwargs):
+        raise PermissionError("[WinError 32] The process cannot access the file")
+
+    monkeypatch.setattr("opensky.bridges.shutil.rmtree", rmtree)
+    monkeypatch.setattr("opensky.bridges.tempfile.tempdir", str(tmp_path))
+
+
+def test_a_locked_temp_dir_does_not_lose_the_reply(monkeypatch, tmp_path):
+    locked_temp_dir(monkeypatch, tmp_path)
+    reply = json.dumps({"say": "Done.", "calls": [], "done": True})
+    client = CliClient(BACKENDS["opencode"], run=lambda argv, stdin, cwd: reply)
+
+    result = client.create(None, [{"role": "user", "content": "open my email"}])
+
+    assert result.choices[0].message.content == "Done."
+
+
+def test_a_locked_temp_dir_does_not_mask_the_real_error(monkeypatch, tmp_path):
+    locked_temp_dir(monkeypatch, tmp_path)
+
+    def run(argv, stdin, cwd):
+        raise RuntimeError("opencode gave no answer in 120 s")
+
+    client = CliClient(BACKENDS["opencode"], run=run)
+
+    with pytest.raises(RuntimeError, match="gave no answer in 120 s"):
+        client.create(None, [{"role": "user", "content": "open my email"}])
+
+
 def test_subscription_provider_needs_no_key_or_model():
     cfg = Config(provider="chatgpt")
     _, model, _ = cfg.resolve()
