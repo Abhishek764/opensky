@@ -116,7 +116,7 @@ function window(width, height, transparent) {
     transparent,
     focusable: false,
     skipTaskbar: true,
-    backgroundColor: transparent ? '#00000000' : '#13151f',
+    backgroundColor: transparent ? '#00000000' : '#090f1c',
     webPreferences: { preload, contextIsolation: true, sandbox: true },
   });
   win.setOpacity(0);
