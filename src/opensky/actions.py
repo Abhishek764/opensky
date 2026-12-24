@@ -91,12 +91,6 @@ class Executor:
                 time.sleep(GLIDE_FRAME)
         gui.moveTo(x, y)  # exactly there, with pyautogui's short pause so the app sees the pointer arrive
 
-    def move(self, x: int, y: int) -> None:
-        with self._lock:
-            self._mark(x, y, self.mouse_speed + 0.3)
-            self._glide(x, y)
-            self._mark(x, y)
-
     def click(self, x: int, y: int, button: str = "left", clicks: int = 1) -> None:
         with self._lock:
             self._mark(x, y, self.mouse_speed + 0.5)

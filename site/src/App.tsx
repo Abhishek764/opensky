@@ -1,5 +1,5 @@
 import { MotionConfig } from 'motion/react'
-import BlurText from './components/reactbits/BlurText'
+import BlurIn from './components/BlurIn'
 import Button from './components/Button'
 import Clouds from './components/Clouds'
 import Modes from './components/Modes'
@@ -51,17 +51,7 @@ function Hero() {
         <Wind count={60} />
         <div className="container hero__inner">
           <div className="hero__text">
-            <BlurText
-              as="h1"
-              className="hero__head"
-              text="Computer use, under an open sky."
-              trigger="load"
-              delay={60}
-              stepDuration={0.5}
-              animationFrom={{ filter: 'blur(8px)', opacity: 0.35, y: 8 }}
-              animationTo={[{ filter: 'blur(0px)', opacity: 1, y: 0 }]}
-              easing={[0.16, 1, 0.3, 1]}
-            />
+            <BlurIn className="hero__head" text="Computer use, under an open sky." />
             <p className="lead">Say a task. OpenSky sees your screen and does the clicking.</p>
             <div className="actions">
               <Button kind="primary" href={INSTALLER}>Download for Windows</Button>
