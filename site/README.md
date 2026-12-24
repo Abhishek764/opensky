@@ -23,4 +23,3 @@ npm run build    # type-check, build, prerender into dist/
   in a shader, drifting on the wind, with the camera steered by the pointer and sunk into the clouds
   by scroll. three.js loads after the page is up; under reduced motion or without WebGL it never
   starts and the photograph shows. Product shots lean toward the pointer in 3D (`Tilt.tsx`, Motion).
-- `src/components/reactbits` holds an adapted React Bits component (BlurText).
