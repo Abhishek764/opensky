@@ -195,3 +195,28 @@ def test_downloads_cannot_alias_home(monkeypatch, tmp_path):
     monkeypatch.setattr(actions.subprocess, "Popen", lambda *_: pytest.fail("opened home"))
     with pytest.raises(ValueError, match="unavailable"):
         Executor().open("Downloads")
+
+
+@pytest.mark.parametrize("fail_sync", [False, True])
+def test_broken_mouse_is_discarded_on_release(desktop, monkeypatch, fail_sync):
+    codes = SimpleNamespace(EV_KEY=1, BTN_LEFT=272, BTN_RIGHT=273, BTN_MIDDLE=274)
+    monkeypatch.setitem(sys.modules, "evdev", SimpleNamespace(ecodes=codes))
+    monkeypatch.setattr(hyprland, "_run", lambda *_: None)
+    closed = []
+    released = False
+
+    def write(kind, code, value):
+        nonlocal released
+        released = value == 0
+        if released and not fail_sync:
+            raise OSError("release failed")
+
+    def sync():
+        if released:
+            raise OSError("sync failed")
+
+    device = hyprland.Desktop()
+    device._mouse = SimpleNamespace(write=write, syn=sync, close=lambda: closed.append(True))
+    with pytest.raises(OSError):
+        device.click(1280, 720, 1, 0, "left")
+    assert device._mouse is None and closed == [True]

@@ -121,8 +121,16 @@ idle bar or a result. Moving the pointer away or focusing another app keeps the 
 After a result, type a follow-up in the same field and press Enter. Start a new chat resets the conversation.
 Results stay visible until dismissed or replaced. The beacon
 and overlay stay hidden while idle. The tray can also summon the bar.
-When selection capture is enabled, optional `wl-paste` reads primary
-text without overwriting the regular clipboard.
+Selection capture defaults to off on Hyprland. The session's primary selection
+can belong to another window. To allow sending this shared text to your
+provider, enable selection capture in settings and set
+`OPENSKY_SHARED_PRIMARY=1` in the launch environment. This uses optional
+`wl-paste` and leaves the regular clipboard alone.
+
+Press the shortcut again during the focus handoff to cancel a pending command.
+Quick keyboard commands and approved keystrokes check the window address and
+process ID immediately before input. If the target changes, reopen the bar
+from the intended window. Hyprland cannot make the check and input atomic.
 
 Enter submits a typed request. Try `open downloads` to request the XDG
 Downloads directory in your file manager. This only opens the folder.

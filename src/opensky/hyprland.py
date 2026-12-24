@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -31,6 +33,39 @@ def _run(*args: str, data: bytes | None = None) -> bytes:
 
 def _query(name: str) -> Any:
     return json.loads(_run("hyprctl", name, "-j"))
+
+
+# None means ordinary agent navigation. An empty target means a handoff
+# was requested but the compositor could not establish a recipient.
+_expected: ContextVar[str | None] = ContextVar("expected_window", default=None)
+
+
+def keyboard_target() -> str:
+    try:
+        win = _query("activewindow")
+        if not isinstance(win, dict) or win.get("class") == "opensky":
+            return ""
+        address, pid = win.get("address"), win.get("pid")
+        if address and address != "0x0" and isinstance(pid, int) and pid > 0:
+            return f"{address}:{pid}"
+    except (RuntimeError, ValueError):
+        pass
+    return ""
+
+
+@contextmanager
+def keyboard_handoff(target: str | None):
+    token = _expected.set(target)
+    try:
+        yield
+    finally:
+        _expected.reset(token)
+
+
+def _verify_recipient() -> None:
+    target = _expected.get()
+    if target is not None and (not target or keyboard_target() != target):
+        raise FailSafeException("Keyboard target changed or unavailable. No keys sent.")
 
 
 @dataclass(frozen=True)
@@ -149,6 +184,17 @@ class Desktop:
             if self._mouse is None:
                 mouse.close()
 
+    def _release(self, mouse: UInput, code: int) -> None:
+        from evdev import ecodes as ec
+
+        try:
+            mouse.write(ec.EV_KEY, code, 0)
+            mouse.syn()
+        except OSError:
+            self._mouse = None
+            mouse.close()
+            raise
+
     def click(self, x: int, y: int, clicks: int, interval: float, button: str) -> None:
         from evdev import ecodes as ec
 
@@ -166,8 +212,7 @@ class Desktop:
             try:
                 mouse.syn()
             finally:
-                mouse.write(ec.EV_KEY, code, 0)
-                mouse.syn()
+                self._release(mouse, code)
 
     def drag(self, x1: int, y1: int, x: int, y: int) -> None:
         from evdev import ecodes as ec
@@ -182,8 +227,7 @@ class Desktop:
             mouse.syn()
             self.moveTo(x, y)
         finally:
-            mouse.write(ec.EV_KEY, ec.BTN_LEFT, 0)
-            mouse.syn()
+            self._release(mouse, ec.BTN_LEFT)
 
     def scroll(self, amount: int) -> None:
         from evdev import ecodes as ec
@@ -196,6 +240,7 @@ class Desktop:
     def write(self, text: str, interval: float = 0) -> None:
         # stdin keeps text out of the process list and out of option parsing.
         _check_corner(output())
+        _verify_recipient()
         _run("wtype", "-", data=text.encode())
 
     def press(self, key: str) -> None:
@@ -213,4 +258,5 @@ class Desktop:
             args.extend(["-M", mod])
         _check_corner(output())
         key = keys[-1]
+        _verify_recipient()
         _run("wtype", *args, "-k", names.get(key, key if len(key) == 1 else key.capitalize()))

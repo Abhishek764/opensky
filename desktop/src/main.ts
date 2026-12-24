@@ -28,6 +28,7 @@ if (hyprland && process.argv.includes('--compositor-hotkey')) process.env.OPENSK
 let pendingSummon = hyprland && process.argv.includes('--summon');
 let barReady = false;
 let dispatching = false;
+let cancelPending: (() => void) | undefined;
 let capturing = false;
 let taskActive = false;
 
@@ -218,14 +219,22 @@ function hideDecorations(): void {
 }
 
 function summonShortcut(): void {
+  if (cancelPending) {
+    cancelPending();
+    return;
+  }
   pendingSummon = !barReady;
   if (pendingSummon) return;
   if (taskActive || barMode === 'confirm') {
     engine.send('task.stop');
     return;
   }
+  openTypedBar();
+}
+
+function openTypedBar(): void {
   if (dispatching || capturing) return;
-  if (bar?.isVisible()) {
+  if (!hyprland || bar?.isVisible()) {
     showBar();
     return;
   }
@@ -324,7 +333,7 @@ function createTray(): void {
   tray.setToolTip('OpenSky');
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Open OpenSky', click: () => showBar() },
+      { label: 'Open OpenSky', click: () => openTypedBar() },
       { label: 'Settings', click: openSettings },
       {
         label: 'Start with Windows',
@@ -337,7 +346,7 @@ function createTray(): void {
       { label: 'Quit OpenSky', click: () => app.quit() },
     ]),
   );
-  tray.on('click', () => showBar());
+  tray.on('click', () => openTypedBar());
 }
 
 // -- engine events --------------------------------------------------------------
@@ -359,13 +368,22 @@ function toDip(event: EngineEvent): EngineEvent {
 async function dispatchFromBar(type: string, message: Payload, typed: boolean): Promise<void> {
   if (dispatching) return;
   dispatching = true;
+  const fromBar = typed || !!bar?.isVisible();
   try {
     if (bar?.isVisible()) {
       bar.hide();
-      await new Promise((resolve) => setTimeout(resolve, 180));
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, 180);
+        cancelPending = () => {
+          clearTimeout(timer);
+          reject(new Error('Cancelled before sending.'));
+        };
+      });
+      cancelPending = undefined;
     }
     if (bar?.isFocused()) throw new Error('OpenSky still has keyboard focus. Please try again.');
-    await engine.request(type, message);
+    const body = type === 'task.run' ? { ...message, new_task: true, from_bar: fromBar } : message;
+    await engine.request(type, body);
   } catch (error) {
     if (type === 'task.confirm') engine.send('task.stop');
     beacon?.showInactive();
@@ -373,6 +391,7 @@ async function dispatchFromBar(type: string, message: Payload, typed: boolean): 
     bar?.show();
     focusBar();
   } finally {
+    cancelPending = undefined;
     dispatching = false;
   }
 }
@@ -449,6 +468,10 @@ function listen(): void {
   });
   ipcMain.on(CHANNELS.command, (event, type: unknown, body: unknown) => {
     if (!fromApp(event) || !includes(ENGINE_COMMANDS, type)) return;
+    if (type === 'task.stop' && cancelPending) {
+      cancelPending();
+      return;
+    }
     try {
       const message = payload(body);
       if (hyprland && event.sender === bar?.webContents && (type === 'task.run' || type === 'task.confirm')) {
@@ -466,7 +489,7 @@ function listen(): void {
   });
   ipcMain.on(CHANNELS.ui, (event, action: unknown) => {
     if (!fromApp(event) || !includes(UI_ACTIONS, action)) return;
-    if (action === 'bar:show') showBar();
+    if (action === 'bar:show') openTypedBar();
     if (action === 'bar:hide') bar?.hide();
     if (action === 'settings:open') openSettings();
     if (action === 'settings:close') settings?.close();
@@ -477,7 +500,7 @@ function listen(): void {
 
 app.on('second-instance', (_event, argv) => {
   if (hyprland && argv.includes('--summon')) summonShortcut();
-  else showBar();
+  else openTypedBar();
 });
 app.on('window-all-closed', () => undefined); // lives in the tray
 app.on('before-quit', () => {

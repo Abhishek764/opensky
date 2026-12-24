@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from typing import Callable, Iterator
 
 from opensky import elements as uia
-from opensky import safety
+from opensky import hyprland, safety
 from opensky.tools import APP_START, ToolBox, ToolResult
 
 log = logging.getLogger(__name__)
@@ -389,13 +389,17 @@ class Agent:
         control = uia.describe(el) if el is not None else None
         desc = safety.describe(name, args, control)
         self.on_event("tool", desc)
+        target = None
         if safety.needs_review(name, args, self.confirm_all, control):
+            if name in ("type_text", "press_keys") and hyprland.enabled():
+                target = hyprland.keyboard_target()
             self.toolbox.show_target(args)
             if self.confirm is None or not self.confirm(desc):
                 self.on_event("status", "Declined")
                 return ToolResult("The user declined this action. Ask what they want instead, or try another way.", ok=False)
         try:
-            return self.toolbox.call(name, args)
+            with hyprland.keyboard_handoff(target):
+                return self.toolbox.call(name, args)
         except Exception as e:  # report to the model so it can recover
             if type(e).__name__ == "FailSafeException":  # mouse slammed into a corner
                 self.stop_event.set()

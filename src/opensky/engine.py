@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 from typing import Any, Callable
 
-from opensky import __version__, secrets
+from opensky import __version__, hyprland, secrets
 from opensky.bridges import BACKENDS
 from opensky.config import FREE_TIER_HINT, PRESETS, Config, load_config, save_config
 from opensky.logs import private
@@ -331,11 +331,15 @@ class Engine:
         from opensky import context as ctx
 
         self.context = {"window": ctx.active_window_title(), "handle": ctx.foreground_handle()}
-        if self.cfg.grab_selection:
+        if hyprland.enabled():
+            self.context["target"] = hyprland.keyboard_target()
+        shared = os.getenv("OPENSKY_SHARED_PRIMARY") == "1"
+        if self.cfg.grab_selection and (not hyprland.enabled() or shared):
             self.context["selection"] = ctx.grab_selection()
         label = [f"In: {self.context['window'][:60]}"] if self.context.get("window") else []
         if self.context.get("selection"):
-            label.append(f"Selection: {len(self.context['selection'])} chars")
+            source = "Shared primary selection" if hyprland.enabled() else "Selection"
+            label.append(f"{source}: {len(self.context['selection'])} chars")
         return "  ".join(label)
 
     def voice_command(self, command: str, payload: dict) -> None:
@@ -353,6 +357,8 @@ class Engine:
         text = str(msg.get("text", "")).strip()
         if not text:
             return
+        if self.running and msg.get("new_task"):
+            raise RuntimeError("Another task started. Your draft was not sent.")
         self.hush()
         if self.running:  # said or typed mid-task: it steers the task under way
             self.agent.steer(text)
@@ -361,8 +367,14 @@ class Engine:
         # A quick command also consumes this summon. Never attach its selection to a later task.
         context = {k: v for k, v in self.context.items() if k in ("window", "selection")}
         self.context.pop("selection", None)
-        answer = self.quick(text)
+        target = self.context.pop("target", None)
+        if hyprland.enabled() and msg.get("from_bar") and target is None:
+            target = ""
+        with hyprland.keyboard_handoff(target):
+            answer = self.quick(text)
         if answer is not None:
+            if hyprland.enabled():
+                self.context["target"] = hyprland.keyboard_target()
             self.emit({"type": "finished", "answer": answer})
             return
         if not is_ready(self.cfg):
@@ -385,6 +397,8 @@ class Engine:
             log.exception("task failed")
             answer, failed = f"Something went wrong: {e}", True
         log.info("answer after %.1f s: %s", time.monotonic() - started, private(answer))
+        if hyprland.enabled():
+            self.context["target"] = hyprland.keyboard_target()
         self.running = False
         self.emit({"type": "working", "on": False})
         self.emit({"type": "finished", "answer": answer})
