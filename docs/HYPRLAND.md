@@ -73,8 +73,31 @@ hl.window_rule({
 })
 ```
 
-Check `hyprctl configerrors` and relaunch. Click the beacon or use the tray
-to type a task into the existing bar. Enter submits and Escape dismisses.
+### On-demand shortcut
+
+In the Hyprland Lua config, point the command below at your packaged
+OpenSky executable. Keep the flags on the first launch too. If you run
+from source, replace the executable with a wrapper that launches Electron
+in the desktop directory and forwards its arguments.
+
+```lua
+hl.bind("CTRL + ALT + SPACE", hl.dsp.exec_cmd(
+  "env OPENSKY_HYPRLAND=1 /absolute/path/to/opensky --compositor-hotkey --summon"
+))
+```
+
+Check `hyprctl configerrors` and relaunch. The compositor binding works
+even before the app starts. The flag tells the engine to leave this
+particular chord to the compositor. The first press opens the typed bar.
+During a task the shortcut requests a stop. Use Escape to dismiss the
+idle bar or a result. Moving the pointer away or focusing another app keeps the bar open.
+Results disappear after five seconds. The beacon
+and overlay stay hidden while idle. The tray can also summon the bar.
+When selection capture is enabled, optional `wl-paste` reads primary
+text without overwriting the regular clipboard.
+
+Enter submits a typed request. Try `open downloads` to request the XDG
+Downloads directory in your file manager. This only opens the folder.
 A voice summon still leaves the keyboard in the foreground app.
 Try `go to workspace 3` with a spare workspace. The engine checks the
 result with the compositor. This shortcut follows the existing

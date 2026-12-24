@@ -95,3 +95,28 @@ def test_backend_is_opt_in(monkeypatch):
     monkeypatch.setenv("HYPRLAND_INSTANCE_SIGNATURE", "fake")
     monkeypatch.delenv("OPENSKY_HYPRLAND", raising=False)
     assert not hyprland.enabled()
+
+
+@pytest.mark.parametrize("payload, expected", [(b"hello", "hello"), (b"image\x00data", None), (b"\xff", None)])
+def test_selection_never_replays_the_clipboard(desktop, monkeypatch, payload, expected):
+    from opensky.context import grab_selection
+
+    def read(argv, **kwargs):
+        assert argv == ["wl-paste", "--primary", "--no-newline", "--type", "text"]
+        return SimpleNamespace(stdout=payload)
+
+    monkeypatch.setattr(hyprland.subprocess, "run", read)
+    assert grab_selection() == expected
+
+
+def test_downloads_opens_only_the_configured_directory(monkeypatch, tmp_path):
+    from opensky import actions
+
+    monkeypatch.setattr(actions.sys, "platform", "linux")
+    folder = tmp_path / "My Downloads"
+    folder.mkdir()
+    calls = []
+    monkeypatch.setattr(actions.subprocess, "run", lambda *a, **kw: SimpleNamespace(stdout=str(folder)))
+    monkeypatch.setattr(actions.subprocess, "Popen", calls.append)
+    Executor().open("Downloads")
+    assert calls == [["xdg-open", str(folder)]]

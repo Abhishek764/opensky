@@ -731,6 +731,14 @@ def serve() -> int:
             except RuntimeError as exc:
                 return str(exc)
             return f"Switched to workspace {match[1]}."
+        if sys.platform == "linux" and re.fullmatch(r"open (?:my |the )?downloads(?: folder)?", text.strip(), re.I):
+            if engine.cfg.confirm_all_actions:
+                return None
+            try:
+                executor.open("Downloads")
+            except (ValueError, OSError) as exc:
+                return f"Could not open Downloads: {exc}"
+            return "Requested Downloads in the file manager."
         hit = quick_open(text)
         if hit is not None:
             name, program = hit
@@ -780,6 +788,9 @@ def serve() -> int:
     _wire_voice(engine)
 
     def on_hotkey() -> None:
+        # Hyprland dispatches the same chord to the shell, even over native windows.
+        if os.getenv("OPENSKY_COMPOSITOR_HOTKEY") == "1" and engine.cfg.hotkey == "<ctrl>+<alt>+<space>":
+            return
         if engine.running:
             engine.stop({"why": "Stopped"})
             return

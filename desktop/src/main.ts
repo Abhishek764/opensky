@@ -21,7 +21,13 @@ if (hyprland) {
   app.commandLine.appendSwitch('ozone-platform', 'x11');
   app.commandLine.appendSwitch('class', 'opensky');
 }
-if (started || !app.requestSingleInstanceLock()) app.quit();
+if (started || !app.requestSingleInstanceLock()) app.exit(0);
+
+// Hyprland owns the shortcut so it works even when a native Wayland app has focus.
+if (hyprland && process.argv.includes('--compositor-hotkey')) process.env.OPENSKY_COMPOSITOR_HOTKEY = '1';
+let pendingSummon = hyprland && process.argv.includes('--summon');
+let barReady = false;
+let taskActive = false;
 
 const BAR_WIDTH = 720;
 const PILL = { width: 520, height: 72 };
@@ -131,7 +137,7 @@ function createOverlay(): void {
   overlay.setIgnoreMouseEvents(true);
   overlay.setAlwaysOnTop(true, 'screen-saver');
   overlay.setContentProtection(hideFromCapture); // the model never sees its own drawings
-  overlay.once('ready-to-show', () => overlay?.showInactive());
+  if (!hyprland) overlay.once('ready-to-show', () => overlay?.showInactive());
   overlay.on('closed', () => {
     overlay = null;
     if (!quitting) createOverlay(); // however it went, OpenSky keeps its overlay until Quit
@@ -153,7 +159,7 @@ function createBeacon(): void {
   placeBeacon();
   beacon.setAlwaysOnTop(true, 'screen-saver');
   beacon.setContentProtection(hideFromCapture); // never in the model's screenshots
-  beacon.once('ready-to-show', () => beacon?.showInactive());
+  if (!hyprland) beacon.once('ready-to-show', () => beacon?.showInactive());
   beacon.on('closed', () => {
     beacon = null;
     if (!quitting) createBeacon(); // however it went, OpenSky keeps its beacon until Quit
@@ -176,23 +182,50 @@ function createBar(): void {
     },
     'bar',
   );
+  bar.webContents.on('did-finish-load', () => {
+    barReady = true;
+    if (pendingSummon) summonShortcut();
+  });
+  bar.on('hide', hideDecorations);
   bar.setAlwaysOnTop(true, 'screen-saver');
   bar.setContentProtection(hideFromCapture);
   bar.on('closed', () => {
+    barReady = false;
     bar = null;
     if (!quitting) createBar(); // however it went, OpenSky keeps its bar until Quit
   });
   bar.on('blur', () => {
+    // Hyprland can change focus just because the pointer crossed a window boundary.
+    if (hyprland) return;
     if (barMode === 'idle' || barMode === 'done') bar?.hide();
   });
 }
 
-const BAR_LINGER_MS = 12_000; // an idle or finished bar steps aside on its own
+const BAR_LINGER_MS = hyprland ? 5000 : 12_000; // an idle or finished bar steps aside on its own
 let hideTimer: NodeJS.Timeout | undefined;
 
-// Only an explicit request to type should take keyboard focus from the user's app.
+function hideDecorations(): void {
+  if (!hyprland) return;
+  clearTimeout(hideTimer);
+  deliver(overlay, { type: 'overlay', op: 'clear' });
+  overlay?.hide();
+  beacon?.hide();
+}
+
+function summonShortcut(): void {
+  pendingSummon = !barReady;
+  if (pendingSummon) return;
+  if (taskActive || barMode === 'confirm') {
+    engine.send('task.stop');
+    return;
+  }
+  showBar();
+}
+
 function showBar(label = '', typed = hyprland): void {
   if (!bar) return;
+  clearTimeout(hideTimer);
+  if (hyprland) beacon?.showInactive();
   const edit = typed && (barMode === 'idle' || barMode === 'done');
   deliver(bar, { type: 'summon', label, edit });
   if (edit) {
@@ -205,8 +238,9 @@ function showBar(label = '', typed = hyprland): void {
 function layoutBar(mode: BarMode, height: number): void {
   if (!bar) return;
   barMode = mode;
+  if (hyprland && mode !== 'idle') beacon?.showInactive();
   clearTimeout(hideTimer);
-  if ((mode === 'idle' && !(hyprland && bar.isFocused())) || mode === 'done') hideTimer = setTimeout(() => bar?.hide(), BAR_LINGER_MS);
+  if ((!hyprland && mode === 'idle') || mode === 'done') hideTimer = setTimeout(() => bar?.hide(), BAR_LINGER_MS);
   const area = screen.getPrimaryDisplay().workArea;
   if (mode === 'working') {
     // A small pill at the bottom: the user can stop the task or change it from here.
@@ -300,6 +334,11 @@ function route(event: EngineEvent): void {
       showBar(String(event.label ?? ''), false);
       return;
     case 'working':
+      taskActive = Boolean(event.on);
+      if (hyprland && taskActive) {
+        overlay?.showInactive();
+        beacon?.showInactive();
+      }
       deliver(overlay, event);
       deliver(bar, event);
       deliver(beacon, event);
@@ -355,6 +394,8 @@ function listen(): void {
       if (hyprland && type === 'task.run' && event.sender === bar?.webContents) {
         // Release keyboard focus before the engine can issue a quick command.
         bar.hide();
+        setTimeout(() => engine.send(type, message), 180);
+        return;
       }
       engine.send(type, message);
     } catch (error) {
@@ -376,7 +417,10 @@ function listen(): void {
 
 // -- lifecycle -------------------------------------------------------------------
 
-app.on('second-instance', () => showBar());
+app.on('second-instance', (_event, argv) => {
+  if (hyprland && argv.includes('--summon')) summonShortcut();
+  else showBar();
+});
 app.on('window-all-closed', () => undefined); // lives in the tray
 app.on('before-quit', () => {
   quitting = true;

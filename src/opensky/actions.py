@@ -145,6 +145,8 @@ class Executor:
 
     def open(self, target: str) -> None:
         target = target.strip()
+        if sys.platform == "linux" and target.casefold() in {"downloads", "downloads folder", "~/downloads"}:
+            target = downloads_folder()
         if SCHEME_RE.match(target) and not WINDOWS_DRIVE_RE.match(target):
             # Only web links: other schemes (ms-*, file:, javascript:, ...) reach
             # arbitrary OS protocol handlers.
@@ -176,3 +178,15 @@ def _safe_paste() -> str | None:
         return pyperclip.paste()
     except Exception:
         return None
+
+
+def downloads_folder() -> str:
+    """Resolve the XDG Downloads directory without passing text through a shell."""
+    try:
+        folder = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True,
+                                text=True, check=True, timeout=2).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        folder = os.path.expanduser("~/Downloads")
+    if not os.path.isabs(folder) or not os.path.isdir(folder) or folder == os.path.expanduser("~"):
+        raise ValueError("Downloads directory is unavailable")
+    return folder
