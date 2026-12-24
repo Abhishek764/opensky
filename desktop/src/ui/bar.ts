@@ -83,6 +83,10 @@ function decide(ok: boolean): void {
 const handlers: Record<string, (event: EngineEvent) => void> = {
   summon: (event) => {
     if (mode === 'working' || mode === 'confirm') return;
+    if (mode === 'done' && heard.isContentEditable && event.edit !== false) {
+      heard.focus();
+      return;
+    }
     const label = String(event.label ?? '');
     context.textContent = label;
     context.hidden = !label;
@@ -115,7 +119,7 @@ const handlers: Record<string, (event: EngineEvent) => void> = {
   transcript: (event) => {
     const text = String(event.text ?? '');
     if (mode === 'working' || mode === 'confirm') note('you', text && `“${text}”`); // a change, said mid-task
-    else heard.textContent = text;
+    else if (!heard.isContentEditable || !heard.innerText.trim()) heard.textContent = text;
   },
   working: (event) => {
     if (event.on && mode !== 'working') startWorking();
@@ -126,6 +130,13 @@ const handlers: Record<string, (event: EngineEvent) => void> = {
     answerText.textContent = text;
     answerText.toggleAttribute('hidden', !text);
     setMode('done');
+    if (event.edit) {
+      heard.textContent = '';
+      heard.contentEditable = 'plaintext-only';
+      heard.dataset.hint = 'Type a follow-up and press Enter';
+      heard.setAttribute('aria-label', 'Follow up with OpenSky');
+      requestAnimationFrame(() => heard.focus());
+    }
   },
 };
 
@@ -145,7 +156,10 @@ document.addEventListener('click', (event) => {
     api.command('chat.new');
     clearRun();
     heard.textContent = '';
+    heard.dataset.hint = 'Type a task and press Enter';
+    heard.setAttribute('aria-label', 'Ask OpenSky');
     setMode('idle');
+    if (heard.isContentEditable) heard.focus();
   }
 });
 

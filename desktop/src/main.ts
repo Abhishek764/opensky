@@ -368,7 +368,7 @@ function route(event: EngineEvent): void {
       app.quit();
       return;
     default:
-      deliver(bar, event);
+      deliver(bar, hyprland && event.type === 'finished' ? { ...event, edit: true } : event);
       deliver(settings, event);
   }
 }

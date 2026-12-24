@@ -76,9 +76,11 @@ hl.on("window.title", updateOpenSkyFocus)
 updateOpenSkyFocus()
 
 hl.window_rule({
-  match = { class = "^opensky$", title = "^OpenSky( overlay| beacon)?$" },
+  match = { class = "^opensky$", title = "^OpenSky( overlay| beacon| working)?$" },
   float = true, pin = true, border_size = 0, rounding = 0,
   no_shadow = true, no_blur = true, no_dim = true, no_anim = true,
+  -- If the Hyprbars plugin is loaded, uncomment the following line.
+  -- ["hyprbars:no_bar"] = true,
 })
 hl.window_rule({
   match = { class = "^opensky$", title = "^OpenSky (overlay|beacon)$" },
@@ -116,6 +118,7 @@ even before the app starts. The flag tells the engine to leave this
 particular chord to the compositor. The first press opens the typed bar.
 During a task the shortcut requests a stop. Use Escape to dismiss the
 idle bar or a result. Moving the pointer away or focusing another app keeps the bar open.
+After a result, type a follow-up in the same field and press Enter. Start a new chat resets the conversation.
 Results stay visible until dismissed or replaced. The beacon
 and overlay stay hidden while idle. The tray can also summon the bar.
 When selection capture is enabled, optional `wl-paste` reads primary
