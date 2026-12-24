@@ -12,6 +12,7 @@ WARM_TIMEOUT = 10
 # How long an idle connection stays open. The default, 5 s, is shorter than the gap between two tasks and often
 # between two steps, and each new connection costs 50 to 230 ms (measured) before the request is even sent.
 KEEP_CONNECTION = 120.0
+THIS_PC = ("localhost", "127.0.0.1", "::1")
 
 
 class ApiClient(OpenAI):
@@ -23,6 +24,8 @@ class ApiClient(OpenAI):
         """Open the connection ahead of the first task. Only the key is sent, nothing of the user's."""
         if time.monotonic() < self._open_until:  # still open: do not fetch the model list again
             return
+        if self.base_url.scheme != "https" and self.base_url.host not in THIS_PC:
+            return  # anyone on the network could read the key: it goes out only with a task the user gave
         try:
             self.with_options(timeout=WARM_TIMEOUT, max_retries=0).get("/models", cast_to=object)
         except APIStatusError:  # no model list here, or a bad key, which the first task reports: it is connected

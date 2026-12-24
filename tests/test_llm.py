@@ -80,6 +80,18 @@ def test_a_subscription_provider_starts_without_loading_the_api_library():
     assert subprocess.run([sys.executable, "-c", code], timeout=60).returncode == 0
 
 
+@pytest.mark.parametrize("url, sends_key", [
+    ("http://192.168.1.20:8000/v1", False), ("http://models.example.com/v1", False),
+    ("https://models.example.com/v1", True), ("http://localhost:11434/v1", True), ("http://[::1]:1234/v1", True),
+])
+def test_the_key_is_not_sent_ahead_over_an_unencrypted_network(monkeypatch, url, sends_key):
+    client = make_client(Config(provider="mine", model="m", base_url=url))
+    sent = []
+    monkeypatch.setattr(api_client.ApiClient, "get", lambda self, path, **_: sent.append(path))
+    client.warm()
+    assert bool(sent) is sends_key
+
+
 def test_warming_an_endpoint_that_is_down_is_reported(server):
     client = make_client(Config(provider="mine", model="m", base_url="http://127.0.0.1:9/v1"))
     with pytest.raises(APIConnectionError):
