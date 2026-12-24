@@ -15,6 +15,8 @@ import threading
 import time
 import webbrowser
 
+from opensky import hyprland
+
 SAFE_SCHEMES = ("http://", "https://", "mailto:")
 SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 WINDOWS_DRIVE_RE = re.compile(r"^[a-zA-Z]:[\\/]")
@@ -53,8 +55,11 @@ class Executor:
         self.last_pos: tuple[int, int] | None = None
         self.busy_until = 0.0
         self._lock = threading.Lock()
+        self._hyprland = hyprland.Desktop() if hyprland.enabled() else None
 
     def _gui(self):
+        if self._hyprland:
+            return self._hyprland
         import pyautogui
 
         pyautogui.FAILSAFE = True  # slam the mouse into a corner to abort
@@ -83,7 +88,8 @@ class Executor:
         with self._lock:
             self._mark(x, y, self.mouse_speed + 0.5)
             g = self._gui()
-            g.moveTo(x, y, duration=self.mouse_speed)
+            if not self._hyprland:
+                g.moveTo(x, y, duration=self.mouse_speed)
             g.click(x, y, clicks=clicks, interval=0.06, button=button)
             self._mark(x, y)
 
@@ -91,6 +97,10 @@ class Executor:
         with self._lock:
             self._mark(x1, y1, self.mouse_speed + 1.2)
             g = self._gui()
+            if self._hyprland:
+                self._hyprland.drag(x1, y1, x2, y2)
+                self._mark(x2, y2)
+                return
             g.moveTo(x1, y1, duration=self.mouse_speed)
             g.dragTo(x2, y2, duration=max(self.mouse_speed, 0.3), button="left")
             self._mark(x2, y2)
@@ -108,7 +118,7 @@ class Executor:
         with self._lock:
             self._mark(extra=0.5 + len(text) * 0.01)
             g = self._gui()
-            if text.isascii():
+            if self._hyprland or text.isascii():
                 g.write(text, interval=0.005)
             else:
                 # pyautogui.write is ASCII-only; paste anything else.

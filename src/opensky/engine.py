@@ -720,10 +720,17 @@ def serve() -> int:
 
     def quick(text: str) -> str | None:
         """Open an app, or run an everyday command, at once and without the model."""
+        from opensky import hyprland
         from opensky.apps import quick_open
 
         if engine.cfg.confirm_all_actions:
             return None
+        if hyprland.enabled() and (match := re.fullmatch(r"(?:go|switch) to workspace ([1-9][0-9]{0,2})", text, re.I)):
+            try:
+                hyprland.switch_workspace(int(match[1]))
+            except RuntimeError as exc:
+                return str(exc)
+            return f"Switched to workspace {match[1]}."
         hit = quick_open(text)
         if hit is not None:
             name, program = hit

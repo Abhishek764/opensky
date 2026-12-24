@@ -1,0 +1,97 @@
+"""Exercise the public capture and action paths without a compositor or input device."""
+import io
+import sys
+from types import SimpleNamespace
+
+import pytest
+from PIL import Image
+
+from opensky import hyprland
+from opensky.actions import Executor
+from opensky.screen import capture
+
+MONITOR = dict(name="DP-1", width=2560, height=1440, x=0, y=0, transform=0, scale=1.25)
+
+
+@pytest.fixture
+def desktop(monkeypatch):
+    monkeypatch.setattr(hyprland, "enabled", lambda: True)
+    monkeypatch.setenv("HYPRLAND_INSTANCE_SIGNATURE", "fake")
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-test")
+    replies = {"monitors": [MONITOR], "cursorpos": {"x": 1024, "y": 576}}
+    monkeypatch.setattr(hyprland, "_query", replies.__getitem__)
+    monkeypatch.setattr(hyprland.time, "sleep", lambda _: None)
+    return replies
+
+
+def test_capture_and_click_apply_each_scale_once(desktop, monkeypatch):
+    image = io.BytesIO()
+    Image.new("RGB", (2560, 1440)).save(image, "PPM")
+    commands = []
+
+    def run(*args):
+        commands.append(args)
+        return image.getvalue()
+
+    monkeypatch.setattr(hyprland, "_run", run)
+    events = []
+    mouse = SimpleNamespace(write=lambda *event: events.append(event), syn=lambda: None)
+    monkeypatch.setattr(hyprland.Desktop, "_device", lambda self: mouse)
+    codes = SimpleNamespace(EV_KEY=1, BTN_LEFT=272, BTN_RIGHT=273, BTN_MIDDLE=274)
+    monkeypatch.setitem(sys.modules, "evdev", SimpleNamespace(ecodes=codes))
+    shot = capture(max_width=1280, grid=False)
+    executor = Executor()
+    executor.click(*shot.to_screen(640, 360))
+    assert commands == [("grim", "-o", "DP-1", "-t", "ppm", "-"),
+                        ("hyprctl", "dispatch", "hl.dsp.cursor.move({x=1024,y=576})")]
+    assert executor.cursor() == (1280, 720)
+    assert events == [(1, 272, 1), (1, 272, 0)]
+    desktop["cursorpos"] = {"x": 800, "y": 500}
+    with pytest.raises(RuntimeError, match="missed"):
+        executor.click(1280, 720)
+    assert len(events) == 2
+
+
+def test_ambiguous_monitor_layout_refused_before_capture(desktop):
+    desktop["monitors"] = [MONITOR, dict(MONITOR, x=2048)]
+    with pytest.raises(RuntimeError, match="one unrotated"):
+        capture()
+
+
+def test_keyboard_uses_stdin_for_text_and_arguments_for_shortcuts(desktop, monkeypatch):
+    calls = []
+    monkeypatch.setattr(hyprland, "_run", lambda *args, data=None: calls.append((args, data)))
+    executor = Executor()
+    executor.type_text("--café")
+    executor.press(["control", "l"])
+    executor.press(["enter"])
+    assert calls == [(("wtype", "-"), "--café".encode()),
+                     (("wtype", "-M", "ctrl", "-k", "l"), None),
+                     (("wtype", "-k", "Return"), None)]
+
+
+def test_switch_checks_compositor_state(desktop, monkeypatch):
+    commands = []
+    monkeypatch.setattr(hyprland, "_run", lambda *args: commands.append(args))
+    desktop["activeworkspace"] = {"id": 4}
+    hyprland.switch_workspace(4)
+    assert commands == [("hyprctl", "dispatch", 'hl.dsp.focus({workspace="4"})')]
+    with pytest.raises(RuntimeError, match="Could not switch"):
+        hyprland.switch_workspace(5)
+
+
+@pytest.mark.parametrize("x,y", [(0, 0), (2047, 1151)])
+def test_corner_prevents_keyboard_and_motion(desktop, monkeypatch, x, y):
+    desktop["cursorpos"] = {"x": x, "y": y}
+    monkeypatch.setattr(hyprland, "_run", lambda *args, **kwargs: pytest.fail("unexpected input"))
+    executor = Executor()
+    with pytest.raises(hyprland.FailSafeException):
+        executor.type_text("should not be typed")
+    with pytest.raises(hyprland.FailSafeException):
+        executor.move(500, 500)
+
+
+def test_backend_is_opt_in(monkeypatch):
+    monkeypatch.setenv("HYPRLAND_INSTANCE_SIGNATURE", "fake")
+    monkeypatch.delenv("OPENSKY_HYPRLAND", raising=False)
+    assert not hyprland.enabled()

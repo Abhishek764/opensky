@@ -4,7 +4,7 @@ import logo from '../logo.svg';
 import type { BarMode, EngineEvent } from '../shared/ipc';
 
 // OpenSky is driven by voice: the microphone is always on, and the bar shows what it heard,
-// what it is doing and what it found. There is nothing to type.
+// what it is doing and what it found. Explicitly opening the Hyprland bar also allows typing.
 
 const FEED_LINES = 6;
 const api = window.opensky;
@@ -36,7 +36,7 @@ function setListening(on: boolean): void {
     mic.setAttribute('aria-label', on ? 'Turn the microphone off' : 'Turn the microphone on');
     if (!on) mic.style.setProperty('--level', '0');
   }
-  heard.dataset.hint = on ? HINTS.listening : HINTS.muted;
+  if (!heard.isContentEditable) heard.dataset.hint = on ? HINTS.listening : HINTS.muted;
 }
 
 function startWorking(): void {
@@ -48,6 +48,7 @@ function startWorking(): void {
 
 function setMode(next: BarMode): void {
   mode = next;
+  if (next !== 'idle') heard.removeAttribute('contenteditable');
   root.dataset.mode = next;
   confirmBox.hidden = next !== 'confirm';
   answer.hidden = next !== 'done';
@@ -88,6 +89,15 @@ const handlers: Record<string, (event: EngineEvent) => void> = {
     heard.textContent = '';
     if (mode === 'done') clearRun();
     setMode('idle');
+    if (event.edit) {
+      heard.contentEditable = 'plaintext-only';
+      heard.setAttribute('aria-label', 'Ask OpenSky');
+      heard.dataset.hint = 'Type a task and press Enter';
+      heard.focus();
+    } else {
+      heard.removeAttribute('contenteditable');
+      heard.dataset.hint = listening ? HINTS.listening : HINTS.muted;
+    }
   },
   status: (event) => note('status', String(event.text ?? '')),
   tool: (event) => note('tool', String(event.text ?? '')),
@@ -137,6 +147,19 @@ document.addEventListener('click', (event) => {
     heard.textContent = '';
     setMode('idle');
   }
+});
+
+heard.addEventListener('keydown', (event) => {
+  if (!heard.isContentEditable || event.key !== 'Enter' || event.isComposing) return;
+  event.preventDefault();
+  const text = heard.innerText.trim();
+  if (!text || event.repeat) return;
+  if (text.length > 20_000) {
+    note('error', 'Please shorten the task to 20,000 characters.');
+    return;
+  }
+  heard.removeAttribute('contenteditable');
+  api.command('task.run', { text });
 });
 
 document.addEventListener('keydown', (event) => {

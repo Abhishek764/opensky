@@ -15,6 +15,12 @@ import {
   type Payload,
 } from './shared/ipc';
 
+const hyprland = process.platform === 'linux' && process.env.OPENSKY_HYPRLAND === '1';
+// XWayland provides absolute placement and click-through for the transparent HUD.
+if (hyprland) {
+  app.commandLine.appendSwitch('ozone-platform', 'x11');
+  app.commandLine.appendSwitch('class', 'opensky');
+}
 if (started || !app.requestSingleInstanceLock()) app.quit();
 
 const BAR_WIDTH = 720;
@@ -58,6 +64,7 @@ function harden(win: BrowserWindow): void {
 
 function create(options: Electron.BrowserWindowConstructorOptions, page: Page): BrowserWindow {
   const win = new BrowserWindow({
+    ...(hyprland && { title: page === 'bar' ? 'OpenSky' : 'OpenSky ' + page }),
     ...options,
     show: false,
     icon: asset('icon.ico'),
@@ -183,11 +190,15 @@ function createBar(): void {
 const BAR_LINGER_MS = 12_000; // an idle or finished bar steps aside on its own
 let hideTimer: NodeJS.Timeout | undefined;
 
-// OpenSky is driven by voice, so the bar never takes focus: keys go on reaching the user's app.
-function showBar(label = ''): void {
+// Only an explicit request to type should take keyboard focus from the user's app.
+function showBar(label = '', typed = hyprland): void {
   if (!bar) return;
-  deliver(bar, { type: 'summon', label });
-  bar.showInactive();
+  const edit = typed && (barMode === 'idle' || barMode === 'done');
+  deliver(bar, { type: 'summon', label, edit });
+  if (edit) {
+    bar.show();
+    bar.focus();
+  } else bar.showInactive();
   bar.moveTop();
 }
 
@@ -195,7 +206,7 @@ function layoutBar(mode: BarMode, height: number): void {
   if (!bar) return;
   barMode = mode;
   clearTimeout(hideTimer);
-  if (mode === 'idle' || mode === 'done') hideTimer = setTimeout(() => bar?.hide(), BAR_LINGER_MS);
+  if ((mode === 'idle' && !(hyprland && bar.isFocused())) || mode === 'done') hideTimer = setTimeout(() => bar?.hide(), BAR_LINGER_MS);
   const area = screen.getPrimaryDisplay().workArea;
   if (mode === 'working') {
     // A small pill at the bottom: the user can stop the task or change it from here.
@@ -286,7 +297,7 @@ function route(event: EngineEvent): void {
       deliver(overlay, toDip(event));
       return;
     case 'summon':
-      showBar(String(event.label ?? ''));
+      showBar(String(event.label ?? ''), false);
       return;
     case 'working':
       deliver(overlay, event);
@@ -340,7 +351,12 @@ function listen(): void {
   ipcMain.on(CHANNELS.command, (event, type: unknown, body: unknown) => {
     if (!fromApp(event) || !includes(ENGINE_COMMANDS, type)) return;
     try {
-      engine.send(type, payload(body));
+      const message = payload(body);
+      if (hyprland && type === 'task.run' && event.sender === bar?.webContents) {
+        // Release keyboard focus before the engine can issue a quick command.
+        bar.hide();
+      }
+      engine.send(type, message);
     } catch (error) {
       console.error(error);
     }

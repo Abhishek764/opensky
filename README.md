@@ -66,7 +66,7 @@ Full comparison with Skydive: [docs/SKYDIVE.md](docs/SKYDIVE.md).
 it. OpenSky installs for your user (no admin prompt), starts listening, and
 starts with Windows from then on (switch that off in the tray menu). Pick a
 model in Settings the first time. A portable zip is there too. macOS users can
-build the desktop app from source. On Linux, use `opensky run`.
+build the desktop app from source. On Linux, use `opensky run` or try the [experimental Hyprland desktop setup](docs/HYPRLAND.md).
 
 The installer is not code-signed yet, so Windows SmartScreen may say "Windows
 protected your PC" the first time: choose **More info**, then **Run anyway**.
@@ -108,7 +108,7 @@ npm start
 
 It uses the `.venv` above; set `OPENSKY_PYTHON` to use a different Python.
 OpenSky's windows are hidden from screenshots; set `OPENSKY_SHOW_IN_CAPTURE=1`
-when you want to capture them. On Linux, use `opensky run` in a terminal.
+when you want to capture them. On Linux, use `opensky run` in a terminal or follow the [Hyprland guide](docs/HYPRLAND.md).
 
 To build a macOS app you can open from Finder, install the engine in
 `~/.local/bin` from the repository root and then package the shell:
@@ -188,7 +188,7 @@ macOS Applications folder. How soon the app appears depends on its startup time.
 ### Platform notes
 
 - **macOS:** allow your terminal (or Python) under *System Settings → Privacy & Security* for **Screen Recording** and **Accessibility**, then restart it.
-- **Linux:** an X11 session works out of the box. On Wayland, screen capture and input injection depend on your compositor; run an X11 session or XWayland apps.
+- **Linux:** an X11 session works out of the box. On Hyprland, see the [opt-in Wayland capture and input backend](docs/HYPRLAND.md). Other Wayland compositors still need X11 or XWayland apps.
 - **Windows:** OpenSky's own windows are hidden from its screenshots automatically, so the model never sees them.
 
 ## Models
