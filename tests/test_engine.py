@@ -1,5 +1,6 @@
 import json
 import queue
+import threading
 import time
 
 import pytest
@@ -111,7 +112,7 @@ def test_saving_settings_puts_the_key_in_the_keychain_not_the_config(no_keychain
     assert no_keychain == {"gemini": "AIza-secret"}
     saved = shell.saved[-1]
     assert saved.provider == "gemini" and saved.api_key is None
-    assert saved.mouse_speed == 0.15  # unreadable value keeps the old one
+    assert saved.mouse_speed == Config().mouse_speed  # unreadable value keeps the old one
 
 
 def test_new_shortcut_is_saved_and_reregistered():
@@ -272,6 +273,23 @@ def test_switching_provider_closes_the_old_client_and_warms_the_new_one(no_keych
     while not warmed and time.monotonic() < deadline:  # warm-up runs on its own thread
         time.sleep(0.01)
     assert warmed
+
+
+def test_a_client_replaced_while_it_was_warming_up_is_closed_again():
+    shell = Shell()
+    old, warming, go_on, closed = shell.client, threading.Event(), threading.Event(), []
+    old.warm = lambda *ahead: (warming.set(), go_on.wait(2))
+    old.close = lambda: closed.append(go_on.is_set())
+    shell.engine.prewarm()
+    assert warming.wait(2)
+    shell.client = FakeClient([])
+    shell.send(type="settings.save", id=1, provider="gemini", api_key="AIza")
+    assert shell.reply_to(1)["ok"] is True
+    go_on.set()
+    deadline = time.monotonic() + 2
+    while len(closed) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert closed == [False, True]  # at the save, and once more after the late warm-up
 
 
 def test_a_new_chat_warms_its_conversation():

@@ -277,7 +277,7 @@ class Engine:
         old, self.agent = self.agent, None  # rebuilt with the new provider
         if not self.running:  # a running task keeps its client until it finishes
             if old is not None:
-                getattr(old.client, "close", lambda: None)()
+                _close(old.client)
             self.prewarm()
         return {"ready": is_ready(self.cfg)}
 
@@ -288,7 +288,15 @@ class Engine:
         warm = getattr(getattr(self.agent, "client", None), "warm", None)
         if warm is not None:
             agent = self.agent
-            ahead = lambda: warm(agent.model, agent.messages, agent.toolbox.schemas())  # noqa: E731
+
+            def ahead() -> None:
+                try:
+                    if self.agent is agent:
+                        warm(agent.model, agent.messages, agent.toolbox.schemas())
+                finally:
+                    if self.agent is not agent and not self.running:  # settings changed meanwhile: leave nothing open
+                        _close(agent.client)
+
             threading.Thread(target=_quietly, args=(ahead,), daemon=True).start()
 
     def list_models(self, msg: dict) -> list[str]:
@@ -409,6 +417,8 @@ class Engine:
         self.hush()
         self.wake()
         self.listen()
+        if not self.running:  # a task is about to be said: have the model's connection open by then
+            self.prewarm()
 
     def wake(self) -> None:
         self.awake_until = time.monotonic() + AWAKE_SECONDS
@@ -620,6 +630,10 @@ def _use_parakeet(engine: Engine) -> None:
     log.info("speech to text: %s", model.name)
 
 
+def _close(client) -> None:
+    getattr(client, "close", lambda: None)()  # a CLI that runs once per step has nothing to close
+
+
 def _quietly(fn: Callable[[], Any]) -> None:
     try:
         fn()
@@ -652,6 +666,9 @@ class JsonOverlay:
 
     def pulse(self, x, y):
         self._send("pulse", x=x, y=y)
+
+    def move(self, x, y):
+        self._send("move", x=x, y=y)
 
     def style(self, background, color):
         self._send("style", background=background, color=color)

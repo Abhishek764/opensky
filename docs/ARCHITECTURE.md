@@ -20,7 +20,8 @@ src/opensky/
   engine.py     `opensky engine`: JSON lines on stdin/stdout for the desktop app
   config.py     Config dataclass, provider presets, ~/.opensky/config.json
   secrets.py    API keys in the OS keychain (keyring)
-  llm.py        builds OpenAI-compatible clients
+  llm.py        picks the client for the provider
+  api_client.py the OpenAI-compatible one, with a connection that stays open
   agent.py      the see → think → act loop
   tools.py      tool schemas the model sees, and ToolBox that runs them
   safety.py     which actions need the user's review
@@ -35,7 +36,7 @@ src/opensky/
 desktop/src/
   main.ts       windows (bar, overlay, settings, beacon), tray, engine process
   engine.ts     starts `opensky engine` and speaks its protocol
-  ui/           the windows' scripts
+  ui/           the windows' scripts; cursor.ts and flight.ts are the cursor on the overlay
 ```
 
 Dependencies point one way: `engine` → `agent` → `tools` → `actions`/`screen`.
@@ -80,6 +81,11 @@ position into image pixels first. The list of controls uses the same scale.
 The engine makes itself per-monitor DPI aware on Windows, so capture (mss)
 and input (pyautogui, pynput) use physical pixels. Overlay drawing goes to the
 desktop app in screen pixels, and the overlay window maps them to its own.
+
+The overlay covers the whole screen, so whatever moves on it for long (OpenSky's
+cursor, the frame around the screen) is an element animated with `transform` or
+`opacity`, which costs no repaint. The canvas under it is redrawn only while a
+drawing or a caption is up. No action waits for an animation.
 
 ## Threads
 
@@ -133,5 +139,7 @@ Tests sit at the public edges:
 - `Agent.run` with a scripted fake model client and a fake executor
 - `ToolBox.call` with fake executor and overlay
 - `safety.needs_review`, `Screenshot` mapping, `Config` load/save/resolve
+
+The overlay cursor's path is tested with `npm test` in `desktop/`.
 
 Nothing in the test suite needs a display, a network or an API key.

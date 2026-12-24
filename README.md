@@ -49,7 +49,8 @@ through Ollama or LM Studio.
 | --- | --- |
 | **Act in any app** | Clicks, double-clicks, drags, scrolls, types and presses shortcuts in whatever is on screen. |
 | **Just talk** | Always listening: say what you want and it acts when you pause. Prefer typing? `opensky run "..."` in a terminal. |
-| **Knows the controls** | On Windows it reads the buttons, fields, links, tabs and menu items of the app in front through UI Automation and sends the model a numbered list with each screenshot. The model presses a control by its number instead of guessing pixels: 9 ms a press against 365 ms for a mouse click (measured), and no near misses. Password fields are never read, and only the app in front is. |
+| **Knows the controls** | On Windows it reads the buttons, fields, links, tabs and menu items of the app in front through UI Automation and sends the model a numbered list with each screenshot. The model presses a control by its number instead of guessing pixels: 9 ms a press against about 60 ms for a mouse click (measured), and no near misses. Password fields are never read, and only the app in front is. |
+| **Follow it by eye** | While it works, OpenSky's own blue cursor flies across the screen to each control it uses, also when it presses one without your mouse. It only shows what happens: no action waits for it. With reduced motion set in Windows it jumps instead. |
 | **Show, don't just tell** | Ask "where's the mute button?" and it points at it. It can circle, box, arrow and label things on a transparent overlay, and show short on-screen captions. |
 | **Knows your context** | Picks up the active window and any text you had selected when you summoned it. |
 | **You stay in charge** | Press `Esc` twice, hit **Stop**, or press the shortcut again to stop. Use your mouse or keyboard and it pauses, then carries on once you stop. Talk while it works to change what it does. |
@@ -98,7 +99,7 @@ export OPENAI_API_KEY=sk-...          # Windows PowerShell: $env:OPENAI_API_KEY=
 opensky doctor --ping                  # checks screen capture, input, key, model
 ```
 
-Then start the desktop app on Windows or macOS with Node 22:
+Then start the desktop app on Windows or macOS with Node 22.18 or newer:
 
 ```bash
 cd desktop
@@ -285,7 +286,7 @@ API keys are never written to this file; keep them in environment variables.
 | Key | Default | What it does |
 | --- | --- | --- |
 | `hotkey` | `<ctrl>+<alt>+<space>` | Summon / stop shortcut ([pynput format](https://pynput.readthedocs.io/en/latest/keyboard.html#global-hotkeys)) |
-| `mouse_speed` | `0.15` | Seconds per cursor move. `0` is instant; raise it to follow along. |
+| `mouse_speed` | `0` | Seconds your own pointer takes to reach a target. `0` is instant, and OpenSky's blue cursor shows where it goes; raise it to slow the clicks down. |
 | `confirm_all_actions` | `false` | Review every action, not only sensitive ones. |
 | `mouse_interrupt` | `true` | Pause while you use the mouse or keyboard, then carry on. |
 | `grab_selection` | `true` | Read your selected text when summoned. |
