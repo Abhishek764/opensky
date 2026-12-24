@@ -24,14 +24,14 @@ def log_file() -> Path:
     return config_dir() / "logs" / "opensky.log"
 
 
-def setup_logging(verbose: bool = False) -> Path:
+def setup_logging() -> None:
     path = log_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     handler = RotatingFileHandler(path, maxBytes=1_000_000, backupCount=3, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(threadName)s %(name)s: %(message)s"))
     root = logging.getLogger()
     root.addHandler(handler)
-    root.setLevel(logging.DEBUG if verbose else logging.INFO)
+    root.setLevel(logging.INFO)
     for noisy in ("httpx", "httpcore", "openai", "PIL", "pocket_tts"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
@@ -44,4 +44,3 @@ def setup_logging(verbose: bool = False) -> Path:
 
     sys.excepthook = excepthook
     threading.excepthook = thread_excepthook
-    return path

@@ -36,6 +36,9 @@ KEY_ALIASES = {
     "arrowright": "right",
 }
 
+GLIDE_FRAME = 1 / 120  # seconds between two steps of a pointer move
+BETWEEN_CLICKS = 0.06  # seconds between the two clicks of a double click
+
 
 def normalize_keys(keys: list[str]) -> list[str]:
     out = []
@@ -48,7 +51,7 @@ def normalize_keys(keys: list[str]) -> list[str]:
 
 
 class Executor:
-    def __init__(self, mouse_speed: float = 0.15):
+    def __init__(self, mouse_speed: float = 0.0):
         self.mouse_speed = mouse_speed
         self.last_pos: tuple[int, int] | None = None
         self.busy_until = 0.0
@@ -73,35 +76,43 @@ class Executor:
         p = self._gui().position()
         return int(p[0]), int(p[1])
 
-    def move(self, x: int, y: int) -> None:
-        with self._lock:
-            self._mark(x, y, self.mouse_speed + 0.3)
-            self._gui().moveTo(x, y, duration=self.mouse_speed)
-            self._mark(x, y)
+    def _glide(self, x: int, y: int) -> None:
+        """Move the pointer to x, y in `mouse_speed` seconds, quick at first and slowing into the target.
+
+        pyautogui's own timed move makes 50 ms jumps and overruns the time asked for.
+        """
+        gui, seconds = self._gui(), self.mouse_speed
+        if seconds > 0:
+            x0, y0 = gui.position()
+            start = time.monotonic()
+            while (part := (time.monotonic() - start) / seconds) < 1:
+                eased = 1 - (1 - part) ** 3
+                gui.moveTo(round(x0 + (x - x0) * eased), round(y0 + (y - y0) * eased), _pause=False)
+                time.sleep(GLIDE_FRAME)
+        gui.moveTo(x, y)  # exactly there, with pyautogui's short pause so the app sees the pointer arrive
 
     def click(self, x: int, y: int, button: str = "left", clicks: int = 1) -> None:
         with self._lock:
             self._mark(x, y, self.mouse_speed + 0.5)
-            g = self._gui()
-            g.moveTo(x, y, duration=self.mouse_speed)
-            g.click(x, y, clicks=clicks, interval=0.06, button=button)
+            self._glide(x, y)
+            # pyautogui sleeps `interval` after every click, the last one too
+            interval = BETWEEN_CLICKS if clicks > 1 else 0.0
+            self._gui().click(x, y, clicks=clicks, interval=interval, button=button)
             self._mark(x, y)
 
     def drag(self, x1: int, y1: int, x2: int, y2: int) -> None:
         with self._lock:
             self._mark(x1, y1, self.mouse_speed + 1.2)
-            g = self._gui()
-            g.moveTo(x1, y1, duration=self.mouse_speed)
-            g.dragTo(x2, y2, duration=max(self.mouse_speed, 0.3), button="left")
+            self._glide(x1, y1)
+            self._gui().dragTo(x2, y2, duration=max(self.mouse_speed, 0.3), button="left")
             self._mark(x2, y2)
 
     def scroll(self, amount: int, x: int | None = None, y: int | None = None) -> None:
         with self._lock:
             self._mark(x, y, 0.6)
-            g = self._gui()
             if x is not None and y is not None:
-                g.moveTo(x, y, duration=self.mouse_speed)
-            g.scroll(amount)
+                self._glide(x, y)
+            self._gui().scroll(amount)
             self._mark(x, y)
 
     def type_text(self, text: str) -> None:

@@ -8,6 +8,7 @@
 
 ## Checklist
 
-- [ ] `pytest` passes
+- [ ] This pull request is against `dev`, not `main`
+- [ ] `pytest` passes (and `npm run typecheck`, `npx oxlint`, `npm test` for `desktop/`)
 - [ ] Tests cover the change at a public edge (see CONTRIBUTING.md)
 - [ ] Docs updated if behaviour or settings changed

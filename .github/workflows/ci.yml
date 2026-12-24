@@ -2,11 +2,15 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 
 permissions:
   contents: read
+
+concurrency:  # a new push to a pull request replaces the run before it
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -16,6 +20,7 @@ jobs:
         os: [windows-latest, ubuntu-latest]
         python: ["3.10", "3.12"]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,6 +40,7 @@ jobs:
 
   desktop:
     runs-on: windows-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: desktop
@@ -48,3 +54,4 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npx oxlint
+      - run: npm test

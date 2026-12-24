@@ -280,6 +280,16 @@ function toDip(event: EngineEvent): EngineEvent {
   return { ...event, args };
 }
 
+/** Where the user's pointer is in the overlay's own coordinates; at the nearest edge when on another screen. */
+function pointerOnOverlay(): Electron.Point {
+  const { bounds } = screen.getPrimaryDisplay();
+  const { x, y } = screen.getCursorScreenPoint();
+  return {
+    x: Math.min(Math.max(x - bounds.x, 0), bounds.width - 1),
+    y: Math.min(Math.max(y - bounds.y, 0), bounds.height - 1),
+  };
+}
+
 function route(event: EngineEvent): void {
   switch (event.type) {
     case 'overlay':
@@ -289,7 +299,7 @@ function route(event: EngineEvent): void {
       showBar(String(event.label ?? ''));
       return;
     case 'working':
-      deliver(overlay, event);
+      deliver(overlay, event.on ? { ...event, at: pointerOnOverlay() } : event); // its cursor sets off from the user's
       deliver(bar, event);
       deliver(beacon, event);
       return;

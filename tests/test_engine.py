@@ -1,5 +1,6 @@
 import json
 import queue
+import threading
 import time
 
 import pytest
@@ -111,7 +112,7 @@ def test_saving_settings_puts_the_key_in_the_keychain_not_the_config(no_keychain
     assert no_keychain == {"gemini": "AIza-secret"}
     saved = shell.saved[-1]
     assert saved.provider == "gemini" and saved.api_key is None
-    assert saved.mouse_speed == 0.15  # unreadable value keeps the old one
+    assert saved.mouse_speed == Config().mouse_speed  # unreadable value keeps the old one
 
 
 def test_new_shortcut_is_saved_and_reregistered():
@@ -175,6 +176,58 @@ def test_settings_list_plans_first_and_flag_saved_keys(no_keychain):
     assert "installed" in by_id["chatgpt"]
 
 
+def test_nvidia_is_offered_as_an_api_provider_with_a_vision_model():
+    shell = Shell(cfg=Config(provider="nvidia"))
+    shell.send(type="settings.get", id=1)
+    by_id = {p["id"]: p for p in shell.reply_to(1)["result"]["providers"]}
+    nvidia = by_id["nvidia"]
+    assert nvidia["kind"] == "api"
+    assert nvidia["default_model"] == "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    assert nvidia["base_url"] == "https://integrate.api.nvidia.com/v1"
+    assert nvidia["custom"] is False
+    assert "build.nvidia.com" in nvidia["help"]
+    assert "free" in nvidia["hint"]
+
+
+def test_nvidia_resolves_its_key_from_the_environment(monkeypatch):
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test")
+    base, model, key = Config(provider="nvidia").resolve()
+    assert base == "https://integrate.api.nvidia.com/v1"
+    assert model == "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    assert key == "nvapi-test"
+
+
+def test_free_tier_hints_are_listed_for_the_providers_that_have_one():
+    shell = Shell()
+    shell.send(type="settings.get", id=1)
+    by_id = {p["id"]: p for p in shell.reply_to(1)["result"]["providers"]}
+    assert "free" in by_id["gemini"]["hint"]
+    assert by_id["openai"]["hint"] == ""  # no free tier: nothing to promise
+
+
+def test_a_saved_custom_provider_is_marked_custom():
+    shell = Shell(cfg=Config(provider="openai"))
+    shell.send(type="settings.save", id=1, provider="on-prem", base_url="http://localhost:8080/v1",
+               model="local-v1")
+    shell.reply_to(1)
+    shell.send(type="settings.get", id=2)
+    by_id = {p["id"]: p for p in shell.reply_to(2)["result"]["providers"]}
+    assert by_id["on-prem"]["custom"] is True
+    assert by_id["openai"]["custom"] is False
+
+
+def test_a_typed_endpoint_never_receives_another_providers_saved_key(monkeypatch, no_keychain):
+    import opensky.llm
+
+    sent = []
+    monkeypatch.setattr(opensky.llm, "list_models", lambda base, key: sent.append((base, key)) or ["m"])
+    no_keychain["acme"] = "sk-saved"
+    shell = Shell(cfg=Config(provider="acme", base_url="http://localhost:9999/v1", model="m"))
+    shell.send(type="models.list", id=1, provider="acme", base_url="https://someone-else.example/v1")
+    shell.reply_to(1)
+    assert sent == [("https://someone-else.example/v1", "")]  # the saved key stays with its own endpoint
+
+
 def test_a_custom_provider_can_be_saved_with_its_own_key_and_base_url(no_keychain):
     shell = Shell(cfg=Config(provider="openai"))
     shell.send(type="settings.save", id=1, provider="acme", base_url="http://localhost:9999/v1",
@@ -220,6 +273,23 @@ def test_switching_provider_closes_the_old_client_and_warms_the_new_one(no_keych
     while not warmed and time.monotonic() < deadline:  # warm-up runs on its own thread
         time.sleep(0.01)
     assert warmed
+
+
+def test_a_client_replaced_while_it_was_warming_up_is_closed_again():
+    shell = Shell()
+    old, warming, go_on, closed = shell.client, threading.Event(), threading.Event(), []
+    old.warm = lambda *ahead: (warming.set(), go_on.wait(2))
+    old.close = lambda: closed.append(go_on.is_set())
+    shell.engine.prewarm()
+    assert warming.wait(2)
+    shell.client = FakeClient([])
+    shell.send(type="settings.save", id=1, provider="gemini", api_key="AIza")
+    assert shell.reply_to(1)["ok"] is True
+    go_on.set()
+    deadline = time.monotonic() + 2
+    while len(closed) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert closed == [False, True]  # at the save, and once more after the late warm-up
 
 
 def test_a_new_chat_warms_its_conversation():
