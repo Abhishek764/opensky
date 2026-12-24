@@ -327,6 +327,7 @@ def test_user_taking_over_pauses_the_batch_then_it_looks_again_and_goes_on(execu
     skipped = [m for m in second if m.get("tool_call_id") == "b"]
     assert "took over" in skipped[0]["content"]
     assert "used the computer" in _texts(second[-1])
+    assert "continue the unfinished task" in _texts(second[-1])
     assert any(p["type"] == "image_url" for p in second[-1]["content"])  # a fresh look after the pause
 
 
@@ -458,3 +459,24 @@ def test_pressing_a_send_button_waits_for_review_even_unflagged(executor):
     agent.run("open the inbox and send it")
     assert asked == ['press(element=1) on button "Send"']  # the tab needed no review
     assert executor.calls == [("press", "Inbox")]
+
+
+def test_expired_takeover_still_invalidates_pending_actions(executor):
+    now = [0.0]
+    client = FakeClient([
+        reply(calls=[tool_call("a", "click", '{"x": 1, "y": 1}'),
+                     tool_call("b", "type_text", '{"text": "stale"}')], done=True),
+        reply("Checked again."),
+    ])
+    box = ToolBox(executor, capture=make_shot)
+    agent = Agent(client, "test-model", box, clock=lambda: now[0])
+
+    def interrupted_click(*args):
+        agent.hold(1)
+        now[0] += 3  # model delivered the next action after the pause ended
+
+    executor.click = interrupted_click
+    assert agent.run("fill the field") == "Checked again."
+    assert not executor.calls
+    last = client.requests[1]["messages"][-1]
+    assert any(part["type"] == "image_url" for part in last["content"])

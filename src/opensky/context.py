@@ -51,6 +51,10 @@ def focus_handle(handle: int | None) -> None:
 
 def grab_selection() -> str | None:
     """Copy the current selection without losing the user's clipboard."""
+    from opensky import hyprland
+
+    if hyprland.enabled():
+        return _grab_selection_wayland()
     try:
         import pyautogui
         import pyperclip
@@ -79,3 +83,18 @@ def grab_selection() -> str | None:
     if not text or text == sentinel:
         return None
     return text[:4000]
+
+
+def _grab_selection_wayland() -> str | None:
+    """Read primary text only. Never clear or replay the regular clipboard."""
+    import subprocess
+
+    try:
+        result = subprocess.run(
+            ["wl-paste", "--primary", "--no-newline", "--type", "text"],
+            capture_output=True, timeout=1, check=True,
+        )
+        text = result.stdout.decode("utf-8")
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        return None
+    return text[:4000] if text and "\0" not in text else None

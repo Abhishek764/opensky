@@ -84,7 +84,11 @@ export class Engine extends EventEmitter<{ event: [EngineEvent] }> {
         reject(new Error(`The engine did not answer ${type}`));
       }, REQUEST_TIMEOUT_MS);
       this.pending.set(id, { resolve, reject, timer });
-      this.write({ ...payload, type, id });
+      if (!this.write({ ...payload, type, id })) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(new Error('The engine is not running'));
+      }
     });
   }
 
@@ -100,13 +104,14 @@ export class Engine extends EventEmitter<{ event: [EngineEvent] }> {
     setTimeout(() => proc.exitCode === null && proc.kill(), 2000).unref();
   }
 
-  private write(message: Record<string, unknown>): void {
+  private write(message: Record<string, unknown>): boolean {
     const stdin = this.proc?.stdin;
     if (!stdin?.writable) {
-      this.emit('event', { type: 'error', text: 'The engine is not running' });
-      return;
+      if (message.id === undefined) this.emit('event', { type: 'error', text: 'The engine is not running' });
+      return false;
     }
     stdin.write(JSON.stringify(message) + '\n');
+    return true;
   }
 
   private receive(line: string): void {

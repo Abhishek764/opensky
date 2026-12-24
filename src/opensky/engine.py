@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 from typing import Any, Callable
 
-from opensky import __version__, secrets
+from opensky import __version__, hyprland, secrets
 from opensky.bridges import BACKENDS
 from opensky.config import FREE_TIER_HINT, PRESETS, Config, load_config, save_config
 from opensky.logs import private
@@ -327,17 +327,54 @@ class Engine:
             log.warning("could not list microphones", exc_info=True)
             return []
 
+    def capture_context(self, _msg: dict) -> str:
+        from opensky import context as ctx
+
+        self.context = {"window": ctx.active_window_title(), "handle": ctx.foreground_handle()}
+        if hyprland.enabled():
+            self.context["target"] = hyprland.keyboard_target()
+        shared = os.getenv("OPENSKY_SHARED_PRIMARY") == "1"
+        if self.cfg.grab_selection and (not hyprland.enabled() or shared):
+            self.context["selection"] = ctx.grab_selection()
+        label = [f"In: {self.context['window'][:60]}"] if self.context.get("window") else []
+        if self.context.get("selection"):
+            source = "Shared primary selection" if hyprland.enabled() else "Selection"
+            label.append(f"{source}: {len(self.context['selection'])} chars")
+        return "  ".join(label)
+
+    def voice_command(self, command: str, payload: dict) -> None:
+        # Let the shell hand focus back before even a synchronous quick action.
+        if os.getenv("OPENSKY_HYPRLAND") == "1" and sys.platform == "linux" and os.getenv("OPENSKY_SHELL_PID"):
+            if command == "task.confirm" or not self.running:
+                self.emit({"type": "voice.command", "command": command, **payload})
+                return
+        if command == "task.confirm":
+            self.confirm_answer(payload)
+        else:
+            self.run_task(payload)
+
     def run_task(self, msg: dict) -> None:
         text = str(msg.get("text", "")).strip()
         if not text:
             return
+        if self.running and msg.get("new_task"):
+            raise RuntimeError("Another task started. Your draft was not sent.")
         self.hush()
         if self.running:  # said or typed mid-task: it steers the task under way
             self.agent.steer(text)
             self.emit({"type": "status", "text": "Got it"})
             return
-        answer = self.quick(text)
+        # A quick command also consumes this summon. Never attach its selection to a later task.
+        context = {k: v for k, v in self.context.items() if k in ("window", "selection")}
+        self.context.pop("selection", None)
+        target = self.context.pop("target", None)
+        if hyprland.enabled() and msg.get("from_bar") and target is None:
+            target = ""
+        with hyprland.keyboard_handoff(target):
+            answer = self.quick(text)
         if answer is not None:
+            if hyprland.enabled():
+                self.context["target"] = hyprland.keyboard_target()
             self.emit({"type": "finished", "answer": answer})
             return
         if not is_ready(self.cfg):
@@ -348,8 +385,6 @@ class Engine:
             self.agent = self.make_agent(self)
         self.running = True
         self.emit({"type": "working", "on": True})
-        context = {k: v for k, v in self.context.items() if k in ("window", "selection")}
-        self.context.pop("selection", None)  # only send the selection once
         threading.Thread(target=self._work, args=(text, context), daemon=True).start()
 
     def _work(self, text: str, context: dict) -> None:
@@ -362,6 +397,8 @@ class Engine:
             log.exception("task failed")
             answer, failed = f"Something went wrong: {e}", True
         log.info("answer after %.1f s: %s", time.monotonic() - started, private(answer))
+        if hyprland.enabled():
+            self.context["target"] = hyprland.keyboard_target()
         self.running = False
         self.emit({"type": "working", "on": False})
         self.emit({"type": "finished", "answer": answer})
@@ -522,7 +559,7 @@ class Engine:
             rest = text[answer.end():].strip(" ,.!?")
             if NO.match(text) and rest:  # "no, write to Alex": deny, and say what to do instead
                 self.run_task({"text": rest})
-            self.confirm_answer({"ok": bool(YES.match(text))})
+            self.voice_command("task.confirm", {"ok": bool(YES.match(text))})
             return
         if not self.running and self.cfg.wake_word and time.monotonic() > self.awake_until:
             match = WAKE.match(text)
@@ -535,7 +572,7 @@ class Engine:
                 return
         self.awake_until = 0.0
         self.emit({"type": "transcript", "text": text})
-        self.run_task({"text": text})  # a new task, or a change to the running one
+        self.voice_command("task.run", {"text": text})  # a new task, or a change to the running one
 
     def quit(self) -> None:
         """The user said to close OpenSky: stop work, close the microphone, and tell the app to quit."""
@@ -565,8 +602,33 @@ class Engine:
         return self._confirm_ok and not (self.agent and self.agent.stop_event.is_set())
 
 
+def _focus_bar(_engine: Engine, msg: dict) -> None:
+    """Repair missing X keyboard focus only for the already active OpenSky bar."""
+    if sys.platform != "linux" or not os.getenv("HYPRLAND_INSTANCE_SIGNATURE"):
+        return
+    from Xlib import X, Xatom, display
+
+    connection = display.Display()
+    try:
+        active = connection.screen().root.get_full_property(
+            connection.intern_atom("_NET_ACTIVE_WINDOW"), Xatom.WINDOW)
+        if not active or not len(active.value) or active.value[0] != msg.get("window"):
+            return
+        window = connection.create_resource_object("window", active.value[0])
+        title = window.get_full_property(connection.intern_atom("_NET_WM_NAME"), X.AnyPropertyType)
+        if not title or title.value != b"OpenSky" or "opensky" not in (window.get_wm_class() or ()):
+            return
+        if connection.get_input_focus().focus in (X.NONE, X.PointerRoot):
+            window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+            connection.sync()
+    finally:
+        connection.close()
+
+
 COMMANDS: dict[str, Callable[[Engine, dict], Any]] = {
     "hello": Engine.hello,
+    "bar.focus": _focus_bar,
+    "bar.context": Engine.capture_context,
     "settings.get": Engine.get_settings,
     "settings.save": Engine.save_settings,
     "models.list": Engine.list_models,
@@ -720,10 +782,25 @@ def serve() -> int:
 
     def quick(text: str) -> str | None:
         """Open an app, or run an everyday command, at once and without the model."""
+        from opensky import hyprland
         from opensky.apps import quick_open
 
         if engine.cfg.confirm_all_actions:
             return None
+        if hyprland.enabled() and (match := re.fullmatch(r"(?:go|switch) to workspace ([1-9][0-9]{0,2})", text, re.I)):
+            try:
+                hyprland.switch_workspace(int(match[1]))
+            except RuntimeError as exc:
+                return str(exc)
+            return f"Switched to workspace {match[1]}."
+        if sys.platform == "linux" and re.fullmatch(r"open (?:my |the )?downloads(?: folder)?", text.strip(), re.I):
+            if engine.cfg.confirm_all_actions:
+                return None
+            try:
+                executor.open("Downloads")
+            except (ValueError, OSError) as exc:
+                return f"Could not open Downloads: {exc}"
+            return "Requested Downloads in the file manager."
         hit = quick_open(text)
         if hit is not None:
             name, program = hit
@@ -773,17 +850,13 @@ def serve() -> int:
     _wire_voice(engine)
 
     def on_hotkey() -> None:
+        # Hyprland dispatches the same chord to the shell, even over native windows.
+        if os.getenv("OPENSKY_COMPOSITOR_HOTKEY") == "1" and engine.cfg.hotkey == "<ctrl>+<alt>+<space>":
+            return
         if engine.running:
             engine.stop({"why": "Stopped"})
             return
-        context = {"window": ctx.active_window_title(), "handle": ctx.foreground_handle()}
-        if engine.cfg.grab_selection:
-            context["selection"] = ctx.grab_selection()
-        engine.context = context
-        label = [f"In: {context['window'][:60]}"] if context.get("window") else []
-        if context.get("selection"):
-            label.append(f"Selection: {len(context['selection'])} chars")
-        emit({"type": "summon", "label": "  ".join(label)})
+        emit({"type": "summon", "label": engine.capture_context({})})
         engine.voice_start({})  # the shortcut wakes OpenSky: the next sentence needs no "Sky"
 
     def on_takeover(seconds: float) -> None:

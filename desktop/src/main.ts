@@ -15,7 +15,22 @@ import {
   type Payload,
 } from './shared/ipc';
 
-if (started || !app.requestSingleInstanceLock()) app.quit();
+const hyprland = process.platform === 'linux' && process.env.OPENSKY_HYPRLAND === '1';
+// XWayland provides absolute placement and click-through for the transparent HUD.
+if (hyprland) {
+  app.commandLine.appendSwitch('ozone-platform', 'x11');
+  app.commandLine.appendSwitch('class', 'opensky');
+}
+if (started || !app.requestSingleInstanceLock()) app.exit(0);
+
+// Hyprland owns the shortcut so it works even when a native Wayland app has focus.
+if (hyprland && process.argv.includes('--compositor-hotkey')) process.env.OPENSKY_COMPOSITOR_HOTKEY = '1';
+let pendingSummon = hyprland && process.argv.includes('--summon');
+let barReady = false;
+let dispatching = false;
+let cancelPending: (() => void) | undefined;
+let capturing = false;
+let taskActive = false;
 
 const BAR_WIDTH = 720;
 const PILL = { width: 520, height: 72 };
@@ -58,6 +73,7 @@ function harden(win: BrowserWindow): void {
 
 function create(options: Electron.BrowserWindowConstructorOptions, page: Page): BrowserWindow {
   const win = new BrowserWindow({
+    ...(hyprland && { title: page === 'bar' ? 'OpenSky' : 'OpenSky ' + page }),
     ...options,
     show: false,
     icon: asset('icon.ico'),
@@ -124,7 +140,7 @@ function createOverlay(): void {
   overlay.setIgnoreMouseEvents(true);
   overlay.setAlwaysOnTop(true, 'screen-saver');
   overlay.setContentProtection(hideFromCapture); // the model never sees its own drawings
-  overlay.once('ready-to-show', () => overlay?.showInactive());
+  if (!hyprland) overlay.once('ready-to-show', () => overlay?.showInactive());
   overlay.on('closed', () => {
     overlay = null;
     if (!quitting) createOverlay(); // however it went, OpenSky keeps its overlay until Quit
@@ -146,7 +162,7 @@ function createBeacon(): void {
   placeBeacon();
   beacon.setAlwaysOnTop(true, 'screen-saver');
   beacon.setContentProtection(hideFromCapture); // never in the model's screenshots
-  beacon.once('ready-to-show', () => beacon?.showInactive());
+  if (!hyprland) beacon.once('ready-to-show', () => beacon?.showInactive());
   beacon.on('closed', () => {
     beacon = null;
     if (!quitting) createBeacon(); // however it went, OpenSky keeps its beacon until Quit
@@ -169,33 +185,102 @@ function createBar(): void {
     },
     'bar',
   );
+  const invalidateBar = () => { barReady = false; };
+  bar.webContents.on('did-start-loading', invalidateBar);
+  bar.webContents.on('render-process-gone', invalidateBar);
+  bar.webContents.on('did-finish-load', () => {
+    barReady = true;
+    if (pendingSummon) summonShortcut();
+  });
+  bar.on('hide', hideDecorations);
   bar.setAlwaysOnTop(true, 'screen-saver');
   bar.setContentProtection(hideFromCapture);
   bar.on('closed', () => {
+    barReady = false;
     bar = null;
     if (!quitting) createBar(); // however it went, OpenSky keeps its bar until Quit
   });
   bar.on('blur', () => {
+    // Hyprland can change focus just because the pointer crossed a window boundary.
+    if (hyprland) return;
     if (barMode === 'idle' || barMode === 'done') bar?.hide();
   });
 }
 
-const BAR_LINGER_MS = 12_000; // an idle or finished bar steps aside on its own
+const BAR_LINGER_MS = 12_000;
 let hideTimer: NodeJS.Timeout | undefined;
 
-// OpenSky is driven by voice, so the bar never takes focus: keys go on reaching the user's app.
-function showBar(label = ''): void {
+function hideDecorations(): void {
+  if (!hyprland) return;
+  clearTimeout(hideTimer);
+  deliver(overlay, { type: 'overlay', op: 'clear' });
+  overlay?.hide();
+  beacon?.hide();
+}
+
+function summonShortcut(): void {
+  if (cancelPending) {
+    cancelPending();
+    return;
+  }
+  pendingSummon = !barReady;
+  if (pendingSummon) return;
+  if (taskActive || barMode === 'confirm') {
+    engine.send('task.stop');
+    return;
+  }
+  openTypedBar();
+}
+
+function openTypedBar(): void {
+  if (dispatching || capturing) return;
+  if (!hyprland || bar?.isVisible()) {
+    showBar();
+    return;
+  }
+  capturing = true;
+  void engine.request('bar.context').then(
+    (label) => showBar(String(label ?? '')),
+    () => showBar('Could not capture selection'),
+  ).finally(() => { capturing = false; });
+}
+
+function focusBar(): void {
   if (!bar) return;
-  deliver(bar, { type: 'summon', label });
-  bar.showInactive();
+  bar.focus();
+  if (!hyprland) return;
+  // The XWayland surface can be active before its keyboard focus is ready.
+  setTimeout(() => {
+    if (!bar?.isVisible() || barMode === 'working') return;
+    engine.send('bar.focus', { window: bar.getNativeWindowHandle().readUInt32LE() });
+  }, 120);
+}
+
+function showBar(label = '', typed = hyprland): void {
+  if (!bar || (hyprland && (dispatching || taskActive))) return;
+  if (hyprland && !barReady) {
+    pendingSummon = typed;
+    return;
+  }
+  clearTimeout(hideTimer);
+  if (hyprland) beacon?.showInactive();
+  const edit = typed && (barMode === 'idle' || barMode === 'done');
+  deliver(bar, { type: 'summon', label, edit });
+  if (edit) {
+    bar.show();
+    focusBar();
+  } else bar.showInactive();
   bar.moveTop();
 }
 
 function layoutBar(mode: BarMode, height: number): void {
   if (!bar) return;
   barMode = mode;
+  // Let the compositor release typing focus when the agent controls another app.
+  if (hyprland) bar.setTitle(mode === 'working' ? 'OpenSky working' : 'OpenSky');
+  if (hyprland && mode !== 'idle') beacon?.showInactive();
   clearTimeout(hideTimer);
-  if (mode === 'idle' || mode === 'done') hideTimer = setTimeout(() => bar?.hide(), BAR_LINGER_MS);
+  if (!hyprland && (mode === 'idle' || mode === 'done')) hideTimer = setTimeout(() => bar?.hide(), BAR_LINGER_MS);
   const area = screen.getPrimaryDisplay().workArea;
   if (mode === 'working') {
     // A small pill at the bottom: the user can stop the task or change it from here.
@@ -221,7 +306,7 @@ function layoutBar(mode: BarMode, height: number): void {
   if (mode === 'confirm' || mode === 'done') {
     bar.show();
     bar.moveTop();
-    bar.focus();
+    focusBar();
   }
 }
 
@@ -248,7 +333,7 @@ function createTray(): void {
   tray.setToolTip('OpenSky');
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Open OpenSky', click: () => showBar() },
+      { label: 'Open OpenSky', click: () => openTypedBar() },
       { label: 'Settings', click: openSettings },
       {
         label: 'Start with Windows',
@@ -261,7 +346,7 @@ function createTray(): void {
       { label: 'Quit OpenSky', click: () => app.quit() },
     ]),
   );
-  tray.on('click', () => showBar());
+  tray.on('click', () => openTypedBar());
 }
 
 // -- engine events --------------------------------------------------------------
@@ -280,15 +365,59 @@ function toDip(event: EngineEvent): EngineEvent {
   return { ...event, args };
 }
 
+async function dispatchFromBar(type: string, message: Payload, typed: boolean): Promise<void> {
+  if (dispatching) return;
+  dispatching = true;
+  const fromBar = typed || !!bar?.isVisible();
+  try {
+    if (bar?.isVisible()) {
+      bar.hide();
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, 180);
+        cancelPending = () => {
+          clearTimeout(timer);
+          reject(new Error('Cancelled before sending.'));
+        };
+      });
+      cancelPending = undefined;
+    }
+    if (bar?.isFocused()) throw new Error('OpenSky still has keyboard focus. Please try again.');
+    const body = type === 'task.run' ? { ...message, new_task: true, from_bar: fromBar } : message;
+    await engine.request(type, body);
+  } catch (error) {
+    if (type === 'task.confirm') engine.send('task.stop');
+    beacon?.showInactive();
+    deliver(bar, { type: 'dispatch.failed', draft: typed ? message.text : undefined, text: String(error) });
+    bar?.show();
+    focusBar();
+  } finally {
+    cancelPending = undefined;
+    dispatching = false;
+  }
+}
+
 function route(event: EngineEvent): void {
   switch (event.type) {
     case 'overlay':
       deliver(overlay, toDip(event));
       return;
+    case 'voice.command':
+      if (hyprland && event.command === 'task.run') {
+        void dispatchFromBar('task.run', { text: String(event.text ?? '') }, false);
+      } else if (hyprland && event.command === 'task.confirm') {
+        deliver(bar, { type: 'working', on: true });
+        void dispatchFromBar('task.confirm', { ok: event.ok === true }, false);
+      }
+      return;
     case 'summon':
-      showBar(String(event.label ?? ''));
+      showBar(String(event.label ?? ''), false);
       return;
     case 'working':
+      taskActive = Boolean(event.on);
+      if (hyprland && taskActive) {
+        overlay?.showInactive();
+        beacon?.showInactive();
+      }
       deliver(overlay, event);
       deliver(bar, event);
       deliver(beacon, event);
@@ -305,7 +434,7 @@ function route(event: EngineEvent): void {
       app.quit();
       return;
     default:
-      deliver(bar, event);
+      deliver(bar, hyprland && event.type === 'finished' ? { ...event, edit: true } : event);
       deliver(settings, event);
   }
 }
@@ -339,8 +468,17 @@ function listen(): void {
   });
   ipcMain.on(CHANNELS.command, (event, type: unknown, body: unknown) => {
     if (!fromApp(event) || !includes(ENGINE_COMMANDS, type)) return;
+    if (type === 'task.stop' && cancelPending) {
+      cancelPending();
+      return;
+    }
     try {
-      engine.send(type, payload(body));
+      const message = payload(body);
+      if (hyprland && event.sender === bar?.webContents && (type === 'task.run' || type === 'task.confirm')) {
+        void dispatchFromBar(type, message, type === 'task.run');
+        return;
+      }
+      engine.send(type, message);
     } catch (error) {
       console.error(error);
     }
@@ -351,7 +489,7 @@ function listen(): void {
   });
   ipcMain.on(CHANNELS.ui, (event, action: unknown) => {
     if (!fromApp(event) || !includes(UI_ACTIONS, action)) return;
-    if (action === 'bar:show') showBar();
+    if (action === 'bar:show') openTypedBar();
     if (action === 'bar:hide') bar?.hide();
     if (action === 'settings:open') openSettings();
     if (action === 'settings:close') settings?.close();
@@ -360,7 +498,10 @@ function listen(): void {
 
 // -- lifecycle -------------------------------------------------------------------
 
-app.on('second-instance', () => showBar());
+app.on('second-instance', (_event, argv) => {
+  if (hyprland && argv.includes('--summon')) summonShortcut();
+  else openTypedBar();
+});
 app.on('window-all-closed', () => undefined); // lives in the tray
 app.on('before-quit', () => {
   quitting = true;

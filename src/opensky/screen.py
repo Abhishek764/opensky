@@ -92,6 +92,14 @@ def draw_grid(image: Image.Image, step: int = 100) -> Image.Image:
 
 
 def capture(max_width: int = 1280, grid: bool = True) -> Screenshot:
+    from opensky import hyprland
+
+    if hyprland.enabled():
+        shot = fit(hyprland.capture(), max_width)
+        if grid:
+            shot.image = draw_grid(shot.image)
+        return shot
+
     import mss
 
     factory = getattr(mss, "MSS", None) or mss.mss  # mss >= 10 renamed the class

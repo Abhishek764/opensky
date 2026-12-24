@@ -126,6 +126,10 @@ def _cmd_doctor(args) -> int:
         return f"{s.width}x{s.height}, scale {s.scale:.2f}"
 
     def gui():
+        from opensky import hyprland
+
+        if hyprland.enabled():
+            return hyprland.check_input()
         import pyautogui
 
         return f"screen {pyautogui.size()[0]}x{pyautogui.size()[1]}"

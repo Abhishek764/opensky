@@ -52,6 +52,11 @@ body.bar-page {
   letter-spacing: -0.01em;
 }
 
+.heard[contenteditable] {
+  user-select: text;
+  cursor: text;
+}
+
 .heard:empty::before {
   content: attr(data-hint);
   color: var(--muted);

@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from typing import Callable, Iterator
 
 from opensky import elements as uia
-from opensky import safety
+from opensky import hyprland, safety
 from opensky.tools import APP_START, ToolBox, ToolResult
 
 log = logging.getLogger(__name__)
@@ -28,6 +28,12 @@ SYSTEM_PROMPT = """You are OpenSky, an assistant that operates the user's comput
 {scale}
 
 How to work:
+- The current app is only one window. For desktop tasks use OpenSky's actions across windows.
+  On Linux, open(target="Downloads") requests the Downloads folder in the file manager.
+  Verify the window before acting. For ambiguous cleanup requests, propose candidates and ask before deleting.
+- When asked to switch to an existing account, use the site's account chooser. Do not change
+  account ownership or linked identities. Ask if the target is ambiguous. Leave credentials and
+  verification to the user and verify the active account before claiming success.
 - Act quickly. When you are confident, call several tools in one turn (e.g. click a field, type, press enter).
 - After your actions settle you automatically get a new screenshot. Check it before going on.
 - Each screenshot may come with a numbered list of the controls on it. To press a button, link, tab, menu item,
@@ -144,6 +150,7 @@ class Agent:
         self.stop_event = threading.Event()
         self._notes: queue.SimpleQueue[str] = queue.SimpleQueue()
         self._hold_until = 0.0
+        self._screen_stale = False
         self.messages: list[dict] = []
         self.reset()
 
@@ -164,6 +171,7 @@ class Agent:
     def hold(self, seconds: float) -> None:
         """The user is using the computer: act no more until they have been quiet for `seconds`."""
         self._hold_until = max(self._hold_until, self.clock() + seconds)
+        self._screen_stale = True
 
     def _held(self) -> bool:
         return self.clock() < self._hold_until
@@ -206,6 +214,7 @@ class Agent:
     def run(self, user_text: str, context: dict | None = None, look: bool = True) -> str:
         self.stop_event.clear()
         self._hold_until = 0.0
+        self._screen_stale = False
         while not self._notes.empty():  # notes meant for an earlier task
             self._notes.get_nowait()
         parts = [user_text]
@@ -261,7 +270,7 @@ class Agent:
                     if turn.content and not told:
                         self.on_event("assistant", turn.content)
                         told = True
-                    if self._held():  # the rest of the batch was planned on a screen the user is changing
+                    if self._screen_stale or self._held():  # the rest of the batch was planned on a screen the user is changing
                         replies.append((call.id, TOOK_OVER))
                         all_ok = False
                         continue
@@ -284,6 +293,8 @@ class Agent:
             settle_time = 0.0
             screenshot_time = 0.0
             try:
+                if self._screen_stale:
+                    continue
                 if not turn.calls:
                     answer = turn.content.strip() or "Done."
                     self.on_event("answer", answer)
@@ -313,13 +324,13 @@ class Agent:
 
     def _catch_up(self) -> None:
         """Wait out a takeover, then tell the model what the user said and show it the screen as it is now."""
-        paused = self._held()
+        paused = self._screen_stale or self._held()
         if paused:
             self.on_event("status", "Paused while you work")
             while self._held():
                 self._check_stop()
                 self.toolbox.sleep(0.1)
-            self.on_event("status", "Carrying on")
+            self.on_event("status", "Checking the screen again…")
         notes = []
         while not self._notes.empty():
             notes.append(self._notes.get_nowait())
@@ -327,11 +338,17 @@ class Agent:
             return
         lines = []
         if paused:
-            lines.append("[The user used the computer for a moment, so the screen may have changed.]")
+            lines.append(
+                "[The user used the computer briefly. The pause has ended. Recheck the fresh screenshot "
+                "and continue the unfinished task from the current state using the next safe action. "
+                "Follow any new instructions. Do not repeat completed actions or replay skipped calls blindly. "
+                "If blocked, identify the specific blocker. A pause alone does not require confirmation.]"
+            )
         if notes:
             lines.append("[While you were working, the user said: " + " / ".join(notes) + "]")
         content: list[dict] = [{"type": "text", "text": "\n".join(lines)}]
         if paused:
+            self._screen_stale = False
             content.extend(self._screen(self.toolbox.look()))
         self.messages.append({"role": "user", "content": content})
 
@@ -372,13 +389,17 @@ class Agent:
         control = uia.describe(el) if el is not None else None
         desc = safety.describe(name, args, control)
         self.on_event("tool", desc)
+        target = None
         if safety.needs_review(name, args, self.confirm_all, control):
+            if name in ("type_text", "press_keys") and hyprland.enabled():
+                target = hyprland.keyboard_target()
             self.toolbox.show_target(args)
             if self.confirm is None or not self.confirm(desc):
                 self.on_event("status", "Declined")
                 return ToolResult("The user declined this action. Ask what they want instead, or try another way.", ok=False)
         try:
-            return self.toolbox.call(name, args)
+            with hyprland.keyboard_handoff(target):
+                return self.toolbox.call(name, args)
         except Exception as e:  # report to the model so it can recover
             if type(e).__name__ == "FailSafeException":  # mouse slammed into a corner
                 self.stop_event.set()

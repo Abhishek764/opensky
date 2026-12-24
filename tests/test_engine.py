@@ -822,3 +822,38 @@ def test_speaking_can_be_turned_off_in_settings():
     shell.send(type="settings.get", id=2)
     result = shell.reply_to(2)["result"]
     assert result["config"]["speak_captions"] is False and result["can_speak"] is True
+
+
+def test_compositor_context_respects_selection_setting(monkeypatch):
+    from opensky import context
+
+    shell = Shell()
+    monkeypatch.setattr(context, "active_window_title", lambda: "Editor")
+    monkeypatch.setattr(context, "foreground_handle", lambda: None)
+    monkeypatch.setattr(context, "grab_selection", lambda: "draft")
+    shell.engine.cfg.grab_selection = True
+    shell.send(type="bar.context", id=11)
+    assert "Selection: 5 chars" in shell.reply_to(11)["result"]
+    assert shell.engine.context["selection"] == "draft"
+    shell.engine.cfg.grab_selection = False
+    shell.send(type="bar.context", id=12)
+    assert shell.reply_to(12)["result"] == "In: Editor"
+    assert "selection" not in shell.engine.context
+
+
+def test_hyprland_voice_waits_for_shell_to_release_focus(monkeypatch):
+    import sys
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setenv("OPENSKY_HYPRLAND", "1")
+    monkeypatch.setenv("OPENSKY_SHELL_PID", "123")
+    shell = Shell()
+    shell.engine.cfg.wake_word = False
+    shell.engine.transcribe = lambda wav: wav.decode()
+    shell.engine._hear(b"paste")
+    assert shell.next("voice.command") == {"type": "voice.command", "command": "task.run", "text": "paste"}
+    assert not shell.executor.calls
+    shell.engine.asking = True
+    shell.engine._hear(b"yes")
+    assert shell.next("voice.command") == {"type": "voice.command", "command": "task.confirm", "ok": True}
+    assert not shell.engine._confirm.is_set()
