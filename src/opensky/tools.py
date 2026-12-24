@@ -30,6 +30,7 @@ class Overlay(Protocol):
     def say(self, text: str) -> None: ...
     def clear(self) -> None: ...
     def pulse(self, x: int, y: int) -> None: ...
+    def move(self, x: int, y: int) -> None: ...
     def style(self, background: str | None, color: str | None) -> None: ...
 
 
@@ -39,6 +40,7 @@ class NullOverlay:
     def say(self, text): pass
     def clear(self): pass
     def pulse(self, x, y): pass
+    def move(self, x, y): pass
     def style(self, background, color): pass
 
 
@@ -287,7 +289,9 @@ class ToolBox:
         if name == "drag":
             x1, y1 = self._pt(args)
             x2, y2 = self._pt(args, "x2", "y2")
+            ov.move(x1, y1)
             ex.drag(x1, y1, x2, y2)
+            ov.move(x2, y2)
             return ToolResult("Dragged.", acted=True)
 
         if name == "type_text":
@@ -300,6 +304,7 @@ class ToolBox:
                 except uia.Stale:
                     return ToolResult(f"Not typed: #{args['element']} changed since the list was made. "
                                       "Use the new list.", acted=True, ok=False)
+                ov.move(*el.center)
                 self.reader.focus(el)
             ex.type_text(str(args["text"]))
             return ToolResult(f"Typed {len(str(args['text']))} characters.", acted=True)
@@ -312,6 +317,7 @@ class ToolBox:
         if name == "scroll":
             if "x" in args and "y" in args:
                 x, y = self._pt(args)
+                ov.move(x, y)
                 ex.scroll(int(args["amount"]), x, y)
             else:
                 ex.scroll(int(args["amount"]))

@@ -4,22 +4,18 @@
     <meta charset="UTF-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:" />
     <title>OpenSky overlay</title>
-    <style>
-      html,
-      body {
-        margin: 0;
-        background: transparent;
-        overflow: hidden;
-      }
-      canvas {
-        display: block;
-        width: 100vw;
-        height: 100vh;
-      }
-    </style>
+    <link rel="stylesheet" href="/src/ui/overlay.css" />
   </head>
-  <body>
-    <canvas aria-hidden="true"></canvas>
+  <body aria-hidden="true">
+    <div class="glow"></div>
+    <canvas></canvas>
+    <i class="trail"></i><i class="trail"></i><i class="trail"></i><i class="trail"></i><i class="trail"></i><i class="trail"></i>
+    <!-- the tip of the arrow is the window's 0,0, so moving the element puts the tip on the target -->
+    <div class="cursor" data-shown="false">
+      <svg class="cursor__arrow" width="34" height="38" viewBox="-2 -2 34 38">
+        <path d="M0 0 L0 25.5 L6.6 19.6 L11 30 L16.2 27.8 L11.9 17.6 L20.6 17 Z" />
+      </svg>
+    </div>
     <script type="module" src="/src/ui/overlay.ts"></script>
   </body>
 </html>
