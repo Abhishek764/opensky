@@ -19,7 +19,7 @@ BIG_CHANGE = 0.005
 QUIET = 0.15  # after a big change, the screen has settled once it holds this long
 NO_CHANGE = 0.35  # with no big change by now, the action changed little: look
 APP_START = 3.0  # an app can take this long to show a window
-POLL = 0.03
+POLL = 0.03  # at least this long from one look to the next
 
 
 class Overlay(Protocol):
@@ -213,6 +213,7 @@ class ToolBox:
         start = self.clock()
         changed_at = None
         while True:
+            looked_at = self.clock()
             shot = self.look()
             now = self.clock()
             if before is not None and changed_share(before, shot.image) >= BIG_CHANGE:
@@ -224,7 +225,7 @@ class ToolBox:
                 settled = now - changed_at >= QUIET
             if settled or now - start >= longest:
                 return shot
-            self.sleep(POLL)
+            self.sleep(max(0.0, POLL - (now - looked_at)))  # a capture often takes longer than POLL by itself
 
     def show_target(self, args: dict) -> None:
         """Point at where an action would land, so the user sees it while deciding to allow it."""
