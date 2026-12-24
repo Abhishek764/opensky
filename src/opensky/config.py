@@ -69,7 +69,7 @@ class Config:
     settle_seconds: float = 1.5  # most time to wait for the screen to settle after acting
     keep_screenshots: int = 2
 
-    mouse_speed: float = 0.15  # seconds per cursor move; 0 = instant
+    mouse_speed: float = 0.0  # seconds per move of the user's pointer; 0 = instant, the overlay cursor shows the way
     confirm_all_actions: bool = False
     mouse_interrupt: bool = True
     grab_selection: bool = True

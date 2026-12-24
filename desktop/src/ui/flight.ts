@@ -5,7 +5,7 @@ export type Pose = Point & { tilt: number };
 export type Flight = { poses: Pose[]; duration: number };
 
 const SPEED = 3.2; // pixels per ms on a long flight
-const SHORTEST_MS = 160; // about when a real click lands, so the cursor and the click arrive together
+const SHORTEST_MS = 160; // long enough to see; a click does not wait for it
 const LONGEST_MS = 420;
 const LIFT = 0.16; // how far the path arcs up, as a share of its length
 const MAX_LIFT = 110;

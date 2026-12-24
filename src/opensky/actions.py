@@ -51,7 +51,7 @@ def normalize_keys(keys: list[str]) -> list[str]:
 
 
 class Executor:
-    def __init__(self, mouse_speed: float = 0.15):
+    def __init__(self, mouse_speed: float = 0.0):
         self.mouse_speed = mouse_speed
         self.last_pos: tuple[int, int] | None = None
         self.busy_until = 0.0

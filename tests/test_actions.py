@@ -4,6 +4,7 @@ import pytest
 
 from opensky import actions
 from opensky.actions import Executor
+from opensky.config import Config
 
 
 class FakeMouse:
@@ -55,6 +56,10 @@ def test_speed_zero_jumps_there_at_once(monkeypatch, clock):
     mouse, start = FakeMouse(), clock.t
     _executor(monkeypatch, mouse, 0).click(900, 500)
     assert mouse.path == [(900, 500)] and clock.t == start
+
+
+def test_clicks_are_instant_unless_the_user_slows_them_down():
+    assert Config().mouse_speed == 0 and Executor().mouse_speed == 0
 
 
 def test_only_a_double_click_waits_between_clicks(monkeypatch, clock):
