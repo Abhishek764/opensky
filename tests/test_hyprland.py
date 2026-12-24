@@ -120,3 +120,33 @@ def test_downloads_opens_only_the_configured_directory(monkeypatch, tmp_path):
     monkeypatch.setattr(actions.subprocess, "Popen", calls.append)
     Executor().open("Downloads")
     assert calls == [["xdg-open", str(folder)]]
+
+
+@pytest.mark.parametrize("active, focus, expected", [(42, 1, True), (43, 1, False), (42, 55, False)])
+def test_keyboard_repair_only_for_active_bar_without_focus(monkeypatch, active, focus, expected):
+    from opensky.engine import _focus_bar
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setenv("HYPRLAND_INSTANCE_SIGNATURE", "fake")
+    calls = []
+    window = SimpleNamespace(
+        get_full_property=lambda *_: SimpleNamespace(value=b"OpenSky"),
+        get_wm_class=lambda: ("opensky", "opensky"),
+        set_input_focus=lambda *_: calls.append("focus"),
+    )
+    root = SimpleNamespace(get_full_property=lambda *_: SimpleNamespace(value=[active]))
+    connection = SimpleNamespace(
+        screen=lambda: SimpleNamespace(root=root),
+        intern_atom=lambda name: name,
+        create_resource_object=lambda *_: window,
+        get_input_focus=lambda: SimpleNamespace(focus=focus),
+        sync=lambda: None,
+        close=lambda: calls.append("close"),
+    )
+    monkeypatch.setitem(sys.modules, "Xlib", SimpleNamespace(
+        display=SimpleNamespace(Display=lambda: connection),
+        Xatom=SimpleNamespace(WINDOW=33),
+        X=SimpleNamespace(AnyPropertyType=0, NONE=0, PointerRoot=1, RevertToPointerRoot=1, CurrentTime=0),
+    ))
+    _focus_bar(None, {"window": 42})
+    assert calls == (["focus", "close"] if expected else ["close"])

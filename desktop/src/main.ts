@@ -201,7 +201,7 @@ function createBar(): void {
   });
 }
 
-const BAR_LINGER_MS = hyprland ? 5000 : 12_000; // an idle or finished bar steps aside on its own
+const BAR_LINGER_MS = 12_000;
 let hideTimer: NodeJS.Timeout | undefined;
 
 function hideDecorations(): void {
@@ -222,6 +222,17 @@ function summonShortcut(): void {
   showBar();
 }
 
+function focusBar(): void {
+  if (!bar) return;
+  bar.focus();
+  if (!hyprland) return;
+  // The XWayland surface can be active before its keyboard focus is ready.
+  setTimeout(() => {
+    if (!bar?.isVisible() || barMode === 'working') return;
+    engine.send('bar.focus', { window: bar.getNativeWindowHandle().readUInt32LE() });
+  }, 120);
+}
+
 function showBar(label = '', typed = hyprland): void {
   if (!bar) return;
   clearTimeout(hideTimer);
@@ -230,7 +241,7 @@ function showBar(label = '', typed = hyprland): void {
   deliver(bar, { type: 'summon', label, edit });
   if (edit) {
     bar.show();
-    bar.focus();
+    focusBar();
   } else bar.showInactive();
   bar.moveTop();
 }
@@ -238,9 +249,11 @@ function showBar(label = '', typed = hyprland): void {
 function layoutBar(mode: BarMode, height: number): void {
   if (!bar) return;
   barMode = mode;
+  // Let the compositor release typing focus when the agent controls another app.
+  if (hyprland) bar.setTitle(mode === 'working' ? 'OpenSky working' : 'OpenSky');
   if (hyprland && mode !== 'idle') beacon?.showInactive();
   clearTimeout(hideTimer);
-  if ((!hyprland && mode === 'idle') || mode === 'done') hideTimer = setTimeout(() => bar?.hide(), BAR_LINGER_MS);
+  if (!hyprland && (mode === 'idle' || mode === 'done')) hideTimer = setTimeout(() => bar?.hide(), BAR_LINGER_MS);
   const area = screen.getPrimaryDisplay().workArea;
   if (mode === 'working') {
     // A small pill at the bottom: the user can stop the task or change it from here.
@@ -266,7 +279,7 @@ function layoutBar(mode: BarMode, height: number): void {
   if (mode === 'confirm' || mode === 'done') {
     bar.show();
     bar.moveTop();
-    bar.focus();
+    focusBar();
   }
 }
 

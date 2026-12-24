@@ -565,8 +565,32 @@ class Engine:
         return self._confirm_ok and not (self.agent and self.agent.stop_event.is_set())
 
 
+def _focus_bar(_engine: Engine, msg: dict) -> None:
+    """Repair missing X keyboard focus only for the already active OpenSky bar."""
+    if sys.platform != "linux" or not os.getenv("HYPRLAND_INSTANCE_SIGNATURE"):
+        return
+    from Xlib import X, Xatom, display
+
+    connection = display.Display()
+    try:
+        active = connection.screen().root.get_full_property(
+            connection.intern_atom("_NET_ACTIVE_WINDOW"), Xatom.WINDOW)
+        if not active or not len(active.value) or active.value[0] != msg.get("window"):
+            return
+        window = connection.create_resource_object("window", active.value[0])
+        title = window.get_full_property(connection.intern_atom("_NET_WM_NAME"), X.AnyPropertyType)
+        if not title or title.value != b"OpenSky" or "opensky" not in (window.get_wm_class() or ()):
+            return
+        if connection.get_input_focus().focus in (X.NONE, X.PointerRoot):
+            window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+            connection.sync()
+    finally:
+        connection.close()
+
+
 COMMANDS: dict[str, Callable[[Engine, dict], Any]] = {
     "hello": Engine.hello,
+    "bar.focus": _focus_bar,
     "settings.get": Engine.get_settings,
     "settings.save": Engine.save_settings,
     "models.list": Engine.list_models,

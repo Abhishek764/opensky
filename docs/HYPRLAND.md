@@ -44,12 +44,37 @@ login setting is written by OpenSky.
 
 ## Window rules
 
+With focus following the mouse (mode 1), the Lua hook below temporarily
+uses click-to-focus for the active prompt and result. It restores the
+previous floating-window policy when focus changes or the bar switches
+to working mode. The mouse can still interact with other windows.
+
+
 For the Lua configuration, add these rules after your general rules.
 They match OpenSky's window class and titles. The bar stays focusable
 so you can type and confirm actions. Check the class with `hyprctl clients`
 if a development launch uses a different application name.
 
 ```lua
+-- Keep keyboard focus while reading or typing in the OpenSky bar.
+local savedFloat
+local function updateOpenSkyFocus()
+  local win = hl.get_active_window()
+  if win and win.class == "opensky" and win.title == "OpenSky" then
+    if savedFloat == nil and hl.get_config("input.follow_mouse") == 1 then
+      savedFloat = hl.get_config("input.float_switch_override_focus")
+      hl.config({ input = { follow_mouse = 2, float_switch_override_focus = 0 } })
+    end
+  elseif savedFloat ~= nil then
+    local restore = savedFloat
+    savedFloat = nil
+    hl.config({ input = { follow_mouse = 1, float_switch_override_focus = restore } })
+  end
+end
+hl.on("window.active", updateOpenSkyFocus)
+hl.on("window.title", updateOpenSkyFocus)
+updateOpenSkyFocus()
+
 hl.window_rule({
   match = { class = "^opensky$", title = "^OpenSky( overlay| beacon)?$" },
   float = true, pin = true, border_size = 0, rounding = 0,
@@ -91,7 +116,7 @@ even before the app starts. The flag tells the engine to leave this
 particular chord to the compositor. The first press opens the typed bar.
 During a task the shortcut requests a stop. Use Escape to dismiss the
 idle bar or a result. Moving the pointer away or focusing another app keeps the bar open.
-Results disappear after five seconds. The beacon
+Results stay visible until dismissed or replaced. The beacon
 and overlay stay hidden while idle. The tray can also summon the bar.
 When selection capture is enabled, optional `wl-paste` reads primary
 text without overwriting the regular clipboard.
