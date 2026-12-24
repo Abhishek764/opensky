@@ -20,7 +20,8 @@ src/opensky/
   engine.py     `opensky engine`: JSON lines on stdin/stdout for the desktop app
   config.py     Config dataclass, provider presets, ~/.opensky/config.json
   secrets.py    API keys in the OS keychain (keyring)
-  llm.py        builds OpenAI-compatible clients
+  llm.py        picks the client for the provider
+  api_client.py the OpenAI-compatible one, with a connection that stays open
   agent.py      the see → think → act loop
   tools.py      tool schemas the model sees, and ToolBox that runs them
   safety.py     which actions need the user's review
