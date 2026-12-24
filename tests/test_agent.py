@@ -458,3 +458,117 @@ def test_pressing_a_send_button_waits_for_review_even_unflagged(executor):
     agent.run("open the inbox and send it")
     assert asked == ['press(element=1) on button "Send"']  # the tab needed no review
     assert executor.calls == [("press", "Inbox")]
+
+
+def test_finish_with_actions_ends_in_one_step(executor):
+    """click + finish: one model request, the finish answer is returned, no extra screenshot."""
+    client = FakeClient([
+        reply(calls=[tool_call("c1", "click", json.dumps({"x": 1, "y": 2})),
+                     tool_call("c2", "finish", json.dumps({"answer": "Opened notepad."}))]),
+    ])
+    agent, shots = make_agent(client, executor)
+    assert agent.run("open notepad") == "Opened notepad."
+    assert len(client.requests) == 1  # no checking turn after the finish
+    assert executor.calls == [("click", 2, 4, "left", 1)]  # the click ran before finish ended the task
+    tool_replies = [m for m in agent.messages if m.get("role") == "tool"]
+    assert "c2" in [m["tool_call_id"] for m in tool_replies]  # finish got its tool reply
+    assert len(shots) == 1  # only the first look, no automatic re-look
+
+
+def test_finish_after_failing_action_still_checks_the_screen(executor):
+    """A failed action plus finish still forces a checking turn."""
+    def boom(*a, **k):
+        raise RuntimeError("no display")
+    executor.click = boom
+    client = FakeClient([
+        reply(calls=[tool_call("c1", "click", json.dumps({"x": 1, "y": 2})),
+                     tool_call("c2", "finish", json.dumps({"answer": "Opened it."}))]),
+        reply("Recovered."),
+    ])
+    agent, _ = make_agent(client, executor)
+    assert agent.run("open notepad") == "Recovered."
+    assert len(client.requests) == 2  # the failed action means a second, checking turn
+
+
+def test_finish_alone_returns_its_answer(executor):
+    """finish with no other calls is a plain answer."""
+    client = FakeClient([
+        reply(calls=[tool_call("c1", "finish", json.dumps({"answer": "All done."}))]),
+    ])
+    agent, _ = make_agent(client, executor)
+    assert agent.run("do it") == "All done."
+    assert len(client.requests) == 1
+
+
+def test_streamed_finish_ends_in_one_step(executor):
+    """A streamed finish call ends the task in one model request."""
+    first = [_chunk(index=0, id="a", name="click", arguments='{"x": 1, "y": 2}'),
+             _chunk(index=1, id="b", name="finish", arguments='{"answer": "Done."}'),
+             _chunk(content="")]
+    client = StreamingClient(executor, first, [_chunk(content="Typed it.")])
+    agent, _ = make_agent(client, executor)
+    assert agent.run("do it") == "Done."
+    assert executor.calls == [("click", 2, 4, "left", 1)]  # the click ran, finish ended the task
+
+
+def test_finish_is_not_an_unknown_tool(executor):
+    """finish is a known tool schema, and ToolBox.call handles it instead of falling through."""
+    from opensky.tools import ToolBox, TOOL_NAMES
+
+    assert "finish" in TOOL_NAMES
+    box = ToolBox(executor, capture=make_shot)
+    result = box.call("finish", {"answer": "x"})
+    assert result.text == "Finished."
+    assert result.ok
+
+
+def test_finish_with_pending_steering_forces_checking_turn(executor):
+    """A note spoken during a finish turn forces a checking turn instead of ending silently."""
+    client = FakeClient([
+        reply(calls=[tool_call("c1", "click", json.dumps({"x": 1, "y": 2})),
+                     tool_call("c2", "finish", json.dumps({"answer": "Opened it."}))]),
+        reply("OK, doing the other one."),
+    ])
+    agent, _ = make_agent(client, executor)
+    real_click = executor.click
+
+    def click_and_steer(*a):
+        real_click(*a)
+        agent.steer("no, the other one")
+
+    executor.click = click_and_steer
+    assert agent.run("open notepad") == "OK, doing the other one."
+    assert len(client.requests) == 2  # the note forces a checking turn
+    second = client.requests[1]["messages"]
+    heard = [m for m in second if "no, the other one" in _texts(m)]
+    assert len(heard) == 1 and heard[0]["role"] == "user"
+
+
+def test_finish_during_takeover_forces_checking_turn(executor):
+    """An active takeover hold at completion forces a checking turn instead of ending."""
+    now = [0.0]
+    client = FakeClient([
+        reply(calls=[tool_call("c1", "click", json.dumps({"x": 1, "y": 2})),
+                     tool_call("c2", "finish", json.dumps({"answer": "Opened it."}))]),
+        reply("OK, resuming."),
+    ])
+    shots = []
+
+    def capture():
+        shots.append(make_shot())
+        return shots[-1]
+
+    box = ToolBox(executor, capture=capture, sleep=lambda s: now.__setitem__(0, now[0] + s))
+    agent = Agent(client, "test-model", box, clock=lambda: now[0])
+    real_click = executor.click
+
+    def click_and_hold(*a):
+        real_click(*a)
+        agent.hold(1.5)  # user grabs the mouse mid-turn
+
+    executor.click = click_and_hold
+    assert agent.run("open notepad") == "OK, resuming."
+    assert len(client.requests) == 2  # the takeover forces a checking turn
+    second = client.requests[1]["messages"]
+    heard = [m for m in second if "user used the computer" in _texts(m)]
+    assert len(heard) == 1 and heard[0]["role"] == "user"
