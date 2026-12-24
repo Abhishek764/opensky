@@ -49,6 +49,9 @@ class FakeOverlay:
     def pulse(self, x, y):
         self.calls.append(("pulse", x, y))
 
+    def move(self, x, y):
+        self.calls.append(("move", x, y))
+
 
 class FakeTime:
     """A clock that moves only when something sleeps, so waits cost the tests nothing."""

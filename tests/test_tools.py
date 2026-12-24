@@ -219,3 +219,29 @@ def test_type_into_a_listed_field_focuses_it_first(executor):
     b.observe(b.look())
     b.call("type_text", {"element": 1, "text": "sam@example.com"})
     assert order == [("focus", "To"), ("type", "sam@example.com")]
+
+
+def test_the_overlay_cursor_goes_where_each_action_lands(executor, overlay):
+    field = Element("field", "Search", True, (40, 60, 60, 80))
+    reader = FakeReader([field])
+    reader.focus = lambda el: None
+    b = ToolBox(executor, capture=make_shot, overlay=overlay, reader=reader)
+    b.observe(b.look())
+    b.call("scroll", {"amount": -5, "x": 10, "y": 20})
+    b.call("type_text", {"text": "hi", "element": 1})
+    b.call("drag", {"x": 1, "y": 2, "x2": 30, "y2": 40})
+    assert overlay.calls == [("move", 20, 40), ("move", 50, 70), ("move", 2, 4), ("move", 60, 80)]
+
+
+def test_settle_does_not_wait_again_after_a_slow_capture(executor):
+    time = FakeTime()
+
+    def slow_capture():
+        time.now += 0.06  # longer than POLL, as on a real 1080p screen
+        return make_shot()
+
+    b = ToolBox(executor, capture=slow_capture, sleep=time.sleep, clock=time.clock)
+    b.look()
+    start = time.now
+    b.settle(1.5)
+    assert time.now - start <= NO_CHANGE + 0.06 + 1e-9

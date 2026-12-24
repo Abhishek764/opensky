@@ -111,7 +111,7 @@ def test_saving_settings_puts_the_key_in_the_keychain_not_the_config(no_keychain
     assert no_keychain == {"gemini": "AIza-secret"}
     saved = shell.saved[-1]
     assert saved.provider == "gemini" and saved.api_key is None
-    assert saved.mouse_speed == 0.15  # unreadable value keeps the old one
+    assert saved.mouse_speed == Config().mouse_speed  # unreadable value keeps the old one
 
 
 def test_new_shortcut_is_saved_and_reregistered():

@@ -11,10 +11,10 @@ def make_client(cfg: Config):
     if cfg.provider in BACKENDS:
         backend = BACKENDS[cfg.provider]
         return backend.client(backend) if backend.client else CliClient(backend)
-    from openai import OpenAI
+    from opensky.api_client import connect
 
     base_url, _, key = cfg.resolve()
-    return OpenAI(base_url=base_url, api_key=key, timeout=120)
+    return connect(base_url, key)
 
 
 def list_models(base_url: str, api_key: str) -> list[str]:

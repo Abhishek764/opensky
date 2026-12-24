@@ -23,6 +23,7 @@
     "lint": "oxlint && oxfmt --check",
     "lint:fix": "oxlint --fix && oxfmt --write",
     "typecheck": "tsc --noEmit",
+    "test": "node --test \"src/**/*.test.ts\"",
     "capture": "vite build -c vite.renderer.config.mts --base ./ --outDir .vite/renderer/main_window --emptyOutDir && electron scripts/capture.mjs"
   },
   "devDependencies": {
