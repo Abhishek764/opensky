@@ -135,7 +135,7 @@ def providers(cfg: Config | None = None) -> list[dict]:
     """
     out = []
     for b in BACKENDS.values():
-        out.append({"id": b.name, "label": b.label, "kind": "plan", "default_model": b.default_model or "",
+        out.append({"id": b.name, "label": b.label, "kind": "plan", "default_model": "",
                     "installed": b.path() is not None, "sign_in": b.sign_in, "has_key": False, "help": "",
                     "hint": "", "custom": False})
     for pid, (base, model, _) in sorted(PRESETS.items(), key=lambda kv: LABELS.get(kv[0], kv[0])):
@@ -149,11 +149,6 @@ def providers(cfg: Config | None = None) -> list[dict]:
                     "base_url": cfg.base_url or "", "installed": True, "sign_in": "", "help": "",
                     "hint": "", "custom": True, "has_key": bool(secrets.get_key(cfg.provider))})
     return out
-
-
-def custom_provider_saved(cfg: Config) -> bool:
-    """True when the chosen provider is not on the list of built-in ones."""
-    return cfg.provider not in BACKENDS and cfg.provider not in PRESETS
 
 
 def is_ready(cfg: Config) -> bool:

@@ -66,7 +66,6 @@ class CliBackend:
     name: str
     label: str
     exe: str
-    default_model: str | None
     sign_in: str  # what the user runs once, in a terminal
     argv: Callable[["CliBackend", Path, Path, str | None], list[str]] | None = None  # one CLI run per step
     client: Callable[["CliBackend"], Any] | None = None  # or a faster client that keeps the CLI running
@@ -99,10 +98,10 @@ def _warm_codex(b: CliBackend):
 BACKENDS: dict[str, CliBackend] = {
     b.name: b
     for b in (
-        CliBackend("chatgpt", "ChatGPT plan (Codex CLI)", "codex", None, "codex login", client=_warm_codex),
-        CliBackend("opencode", "OpenCode (its Go plan or your providers)", "opencode", None,
-                   "opencode auth login", _opencode_argv),
-        CliBackend("gemini-cli", "Google account (Gemini CLI)", "gemini", None, "gemini  (sign in with Google once)",
+        CliBackend("chatgpt", "ChatGPT plan (Codex CLI)", "codex", "codex login", client=_warm_codex),
+        CliBackend("opencode", "OpenCode (its Go plan or your providers)", "opencode", "opencode auth login",
+                   _opencode_argv),
+        CliBackend("gemini-cli", "Google account (Gemini CLI)", "gemini", "gemini  (sign in with Google once)",
                    _gemini_argv),
     )
 }
@@ -276,9 +275,9 @@ def run_cli(argv: list[str], stdin: str, cwd: Path, timeout: float = 120) -> str
     return proc.stdout
 
 
-def _last_lines(text: str, count: int = 3) -> str:
+def _last_lines(text: str) -> str:
     lines = [line.strip() for line in ANSI.sub("", text).splitlines()]
-    return " | ".join([line for line in lines if line][-count:])
+    return " | ".join([line for line in lines if line][-3:])
 
 
 @dataclass
@@ -302,7 +301,7 @@ class CliClient:
             if screen:
                 image = work / "screen.jpg"
                 image.write_bytes(screen)
-            argv = self.backend.argv(self.backend, work, image, model or self.backend.default_model)
+            argv = self.backend.argv(self.backend, work, image, model or None)
             reply = self.run(argv, prompt, work)
         finally:
             # A CLI that timed out or left a child process behind can still hold

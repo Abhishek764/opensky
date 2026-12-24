@@ -35,13 +35,9 @@ def risky_control(control: str) -> bool:
     return bool(_RISKY_CONTROL.search(control))
 
 
-def is_action(name: str) -> bool:
-    return name in ACTION_TOOLS
-
-
 def needs_review(name: str, args: dict, confirm_all: bool = False, control: str | None = None) -> bool:
     """`control` names the listed control the action is on, such as 'button "Send"'."""
-    if not is_action(name):
+    if name not in ACTION_TOOLS:
         return False
     if confirm_all or args.get("sensitive"):
         return True
