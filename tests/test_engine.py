@@ -321,6 +321,9 @@ class FakeRecorder:
         self.version = 0
         self.heard_at = 0.0  # when sound last came in
         self.starts = self.refreshed = 0
+        self.start_modes = []
+        self.stop_calls = 0
+        self.take_calls = 0
         self.broken = False  # no microphone to open
         self.microphone = ""
 
@@ -329,6 +332,7 @@ class FakeRecorder:
 
     def start(self, on_level, on_done, continuous=False, on_pause=None):
         self.starts += 1
+        self.start_modes.append({"continuous": continuous, "on_done": on_done, "on_pause": on_pause})
         if self.broken:
             raise OSError("no input device")
         on_level(0.05)
@@ -339,9 +343,11 @@ class FakeRecorder:
         self.refreshed += 1
 
     def take(self):
+        self.take_calls += 1
         return b"wav"
 
     def stop(self):
+        self.stop_calls += 1
         self.open = False
         return b"wav"
 
@@ -375,6 +381,49 @@ def test_cancelled_recording_runs_nothing():
     with pytest.raises(AssertionError):
         shell.next("transcript", timeout=0.3)
     assert shell.client.requests == []
+
+
+def test_push_to_talk_keeps_one_buffer_through_silence_until_release():
+    shell = Shell()
+    recorder = with_voice(shell)
+    transcribed = []
+    shell.engine.transcribe = lambda wav: transcribed.append(wav) or ""
+
+    shell.send(type="voice.hold.start")
+    shell.next("recording")
+    assert recorder.start_modes[-1] == {"continuous": False, "on_done": None, "on_pause": None}
+    assert recorder.open and shell.engine.push_to_talk
+
+    # A long quiet interval must neither stop/reopen the held stream nor hand off an early segment.
+    shell.engine.check_microphone(now=120.0)
+    assert recorder.open and recorder.starts == 1 and recorder.stop_calls == 0
+    assert recorder.take_calls == 0 and transcribed == []
+
+    shell.send(type="voice.hold.stop")
+    shell.next("recording")
+    shell.next("status")  # the captured silence is transcribed only after release
+    assert transcribed == [b"wav"]
+    assert recorder.stop_calls == 1 and recorder.take_calls == 0
+    assert not recorder.open and not shell.engine.push_to_talk
+
+
+def test_push_to_talk_replaces_and_restores_always_on_recording():
+    shell = Shell()
+    recorder = with_voice(shell)
+    shell.send(type="voice.start")
+    shell.next("recording")
+    assert recorder.start_modes[-1]["continuous"] is True
+
+    shell.send(type="voice.hold.start")
+    shell.next("recording")
+    shell.next("recording")
+    assert recorder.start_modes[-1] == {"continuous": False, "on_done": None, "on_pause": None}
+
+    shell.send(type="voice.hold.stop", cancel=True)
+    shell.next("recording")
+    shell.next("recording")
+    assert recorder.start_modes[-1]["continuous"] is True
+    assert recorder.open and not shell.engine.push_to_talk and not shell.engine.muted
 
 
 def test_silence_is_not_a_task():

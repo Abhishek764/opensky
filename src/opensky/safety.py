@@ -11,7 +11,7 @@ import re
 
 from opensky.actions import normalize_keys
 
-ACTION_TOOLS = {"press", "click", "double_click", "right_click", "drag", "type_text", "press_keys", "scroll", "open"}
+ACTION_TOOLS = {"press", "click", "double_click", "right_click", "drag", "type_text", "press_keys", "scroll", "open", "terminal"}
 
 _RISKY_COMBOS = [
     {"shift", "delete"},
@@ -41,6 +41,10 @@ def needs_review(name: str, args: dict, confirm_all: bool = False, control: str 
         return False
     if confirm_all or args.get("sensitive"):
         return True
+    if name == "terminal":
+        from opensky.terminal import requires_review
+
+        return requires_review(args)
     if name == "press" and control and risky_control(control):
         return True
     if name == "press_keys":

@@ -1,21 +1,21 @@
 :root {
-  --paper: oklch(98.3% 0.014 85);
-  --paper-2: oklch(96.4% 0.018 85);
-  --paper-3: oklch(93.8% 0.02 85);
-  --card: oklch(99.4% 0.006 90);
-  --ink: oklch(23% 0.035 245);
-  --ink-2: oklch(36% 0.035 245);
-  --muted: oklch(50% 0.025 240);
-  --rule: oklch(89.5% 0.008 230);
-  --accent: oklch(50% 0.12 234);
-  --accent-hi: oklch(44% 0.12 236);
-  --accent-ink: oklch(99% 0.003 95);
-  --accent-soft: oklch(94% 0.025 220);
-  --focus: oklch(56% 0.14 234);
-  --error: oklch(52% 0.19 27);
-  --success: oklch(50% 0.12 150);
-  --warn-soft: oklch(95.5% 0.045 85);
-  --night: oklch(21% 0.04 250);
+  --paper: oklch(0% 0 0 / 0.5);
+  --paper-2: oklch(0% 0 0 / 0.5);
+  --paper-3: oklch(12.798% 0.0028 106.876 / 0.5);
+  --card: oklch(0% 0 0 / 0.497);
+  --ink: oklch(97.025% 0.01596 239.317 / 0.74);
+  --ink-2: oklch(92.932% 0.03668 244.489 / 0.745);
+  --muted: oklch(49.896% 0.02462 241.814 / 0.496);
+  --rule: oklch(89.411% 0.0086 236.962 / 0.54);
+  --accent: oklch(50.672% 0.11076 237.066 / 0.483);
+  --accent-hi: oklch(44.866% 0.1076 242.568 / 0.501);
+  --accent-ink: oklch(99.024% 0.00384 106.921 / 0.55);
+  --accent-soft: oklch(94.108% 0.02513 218.996 / 0.54);
+  --focus: oklch(56.508% 0.12872 239.67 / 0.511);
+  --error: oklch(51.983% 0.19015 26.986 / 0.545);
+  --success: oklch(50.123% 0.12068 149.925 / 0.543);
+  --warn-soft: oklch(95.585% 0.04471 85.862 / 0.504);
+  --night: oklch(20.935% 0.0404 251.56 / 0.537);
   --font-display: 'Funnel Display', ui-sans-serif, system-ui, sans-serif;
   --font-body: 'Funnel Sans', ui-sans-serif, system-ui, sans-serif;
   --radius-card: 22px;
@@ -25,7 +25,7 @@
   --dur-micro: 120ms;
   --dur-short: 220ms;
   --shadow-card: 0 22px 48px -22px oklch(40% 0.09 230 / 0.45), 0 2px 6px -2px oklch(30% 0.05 230 / 0.18);
-  --edge-light: inset 0 1px 0 oklch(100% 0 0 / 0.9), inset 0 0 0 1px oklch(100% 0 0 / 0.55);
+  --edge-light: inset 0 1px 0 oklch(100% 0.00011 271.152 / 0.51), inset 0 0 0 1px oklch(100% 0 0 / 0.55);
 }
 
 *,
@@ -111,6 +111,7 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   *,
   *::before,
   *::after {

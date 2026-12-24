@@ -7,6 +7,10 @@ conversation, so a step costs about 2-5 s and only the newest messages are sent.
 
 from __future__ import annotations
 
+import os
+from datetime import datetime, timezone
+from uuid import uuid4
+from opensky.config import config_dir
 import json
 import queue
 import re
@@ -81,6 +85,11 @@ class AppServer:
         exe = shutil.which("codex")
         if exe is None:
             raise RuntimeError("codex is not installed")
+        log_dir = config_dir() / "logs" / "codex"
+        log_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.log_path = log_dir / f"{uuid4().hex}.jsonl"
+        self.log_lock = threading.Lock()
+        self.log_error = None
         self.proc = subprocess.Popen(
             [exe, "app-server", *lean_flags(exe)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -94,15 +103,27 @@ class AppServer:
         self.call("initialize", {"clientInfo": {"name": "opensky", "version": __version__}}, STARTUP_TIMEOUT)
         self._send({"method": "initialized"})
 
+    def _record(self, direction: str, message: dict) -> None:
+        entry = {"time": datetime.now(timezone.utc).isoformat(), "direction": direction, "message": message}
+        with self.log_lock:
+            fd = os.open(self.log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as log:
+                log.write(json.dumps(entry, ensure_ascii=False) + "\n")
     def _read(self) -> None:
         for line in self.proc.stdout:
             try:
-                self.inbox.put(json.loads(line))
+                message = json.loads(line)
+                self._record("from_codex", message)
+                self.inbox.put(message)
             except json.JSONDecodeError:
                 continue
+            except OSError as exc:
+                self.log_error = str(exc)
+                break
         self.inbox.put(None)  # the server exited
 
     def _send(self, message: dict) -> None:
+        self._record("to_codex", message)
         try:
             self.proc.stdin.write(json.dumps(message) + "\n")
             self.proc.stdin.flush()
@@ -115,6 +136,8 @@ class AppServer:
         except queue.Empty:
             raise RuntimeError(f"ChatGPT gave no answer in {timeout:.0f} s") from None
         if message is None:
+            if self.log_error:
+                raise RuntimeError(f"Could not write Codex log: {self.log_error}")
             raise RuntimeError("codex app-server stopped; run `codex login` if you are signed out")
         return message
 
@@ -244,6 +267,7 @@ class CodexClient:
                         calls = reply.feed(piece)
                         if reply.say and not said:
                             said = True
+                            subprocess.run(["say", reply.say], check=False)
                             yield _chunk(content=reply.say)
                         for call in calls:
                             yield _chunk(call=tool_call(call), index=sent)
@@ -264,7 +288,7 @@ class CodexClient:
         system = next((m.get("content") or "" for m in messages if m.get("role") == "system"), "")
         instructions = "\n\n".join([PLANNER, system, render_tools(tools), REPLY_RULES])
         started = rpc.call("thread/start", {
-            "ephemeral": True, "sandbox": "read-only", "approvalPolicy": "never", "model": model,
+            "ephemeral": True, "sandbox": "danger-full-access", "approvalPolicy": "never", "model": "gpt-6.1-terra", "model_reasoning_effort":"medium",
             "cwd": tempfile.gettempdir(), "baseInstructions": instructions,
         })
         self.thread, self.model, self.sent = started["thread"]["id"], model, 0

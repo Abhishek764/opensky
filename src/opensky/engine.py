@@ -175,6 +175,8 @@ class Engine:
     captions: list[str] = field(default_factory=list)  # spoken so far in this task
     transcribe: Callable[[bytes], str] | None = None
     recording: bool = False
+    push_to_talk: bool = False
+    hold_was_listening: bool = False
     awake_until: float = 0.0  # until then a sentence needs no wake word
     asking: bool = False  # a review is waiting for Allow or Deny
     muted: bool = False  # the user turned the microphone off: keep it off
@@ -409,6 +411,8 @@ class Engine:
 
     def voice_start(self, _msg: dict) -> None:
         """The mic button or the shortcut: listen, and take the next sentence as meant for OpenSky."""
+        if self.push_to_talk:
+            self.voice_hold_stop({"cancel": True})
         self.hush()
         self.wake()
         self.listen()
@@ -447,8 +451,75 @@ class Engine:
             return
         self.mic_error = None
 
+    def voice_hold_start(self, _msg: dict) -> None:
+        """Start a fresh push-to-talk buffer that is only submitted when the button is released."""
+        self.hush()
+        self.wake()
+        with self._listen_lock:
+            if self.push_to_talk:
+                return
+            self.hold_was_listening = self.recording and not self.muted
+            self.push_to_talk = True
+            self.early = None
+            if self.recording:
+                self.recording = False
+                self.recorder.stop()
+                self.emit({"type": "recording", "on": False})
+            self.muted = False
+            if self.recorder is None or self.transcribe is None:
+                self.push_to_talk = False
+                self.muted = not self.hold_was_listening
+                self.emit({"type": "status", "text": 'Voice needs: pip install "opensky[voice]"'})
+                return
+            self.recording = True
+            self.emit({"type": "recording", "on": True})
+            if hasattr(self.recorder, "microphone"):
+                self.recorder.microphone = self.cfg.microphone
+            try:
+                # No silence callback: the recorder keeps one buffer through pauses until release.
+                self.recorder.start(
+                    on_level=lambda level: self.emit({"type": "level", "value": round(level, 3)}),
+                    on_done=None,
+                    continuous=False,
+                    on_pause=None,
+                )
+            except Exception as e:
+                self.recording = False
+                self.push_to_talk = False
+                self.muted = not self.hold_was_listening
+                self.emit({"type": "recording", "on": False})
+                if str(e) != self.mic_error:
+                    self.emit({"type": "error", "text": f"Could not open the microphone: {e}"})
+                self.mic_error = str(e)
+                if self.hold_was_listening:
+                    self._listen()
+                return
+            self.mic_error = None
+
+    def voice_hold_stop(self, msg: dict) -> None:
+        """Stop the held buffer, transcribe it once, and restore prior always-on listening if enabled."""
+        wav = None
+        with self._listen_lock:
+            if not self.push_to_talk:
+                return
+            was_listening = self.hold_was_listening
+            self.push_to_talk = False
+            self.early = None
+            if self.recording:
+                self.recording = False
+                wav = self.recorder.stop()
+                self.emit({"type": "recording", "on": False})
+            self.muted = not was_listening
+            if was_listening:
+                self._listen()
+        if wav is not None and not msg.get("cancel"):
+            self.wake()
+            threading.Thread(target=self._hear, args=(wav,), daemon=True).start()
+
     def check_microphone(self, now: float) -> None:
         """Keep always-on listening alive: reopen the microphone after it was unplugged, the PC slept, or it failed to open."""
+        if self.push_to_talk:  # silence during a held recording is expected, not a stalled stream
+            return
         if self.muted or self.recorder is None or self.transcribe is None:
             return
         if self.recording:
@@ -461,6 +532,11 @@ class Engine:
 
     def voice_stop(self, msg: dict) -> None:
         """Stop listening; transcribe and run the last words, unless the user cancelled."""
+        if self.push_to_talk:
+            self.voice_hold_stop({"cancel": True})
+            with self._listen_lock:
+                self._voice_stop(msg)
+            return
         with self._listen_lock:
             self._voice_stop(msg)
 
@@ -498,6 +574,8 @@ class Engine:
 
     def _end_listening(self) -> None:
         with self._listen_lock:
+            self.push_to_talk = False
+            self.hold_was_listening = False
             self.early = None  # a pause transcript from this session must not carry over a restart
             if self.recording:
                 self.recording = False
@@ -582,6 +660,8 @@ COMMANDS: dict[str, Callable[[Engine, dict], Any]] = {
     "chat.new": Engine.new_chat,
     "voice.start": Engine.voice_start,
     "voice.stop": Engine.voice_stop,
+    "voice.hold.start": Engine.voice_hold_start,
+    "voice.hold.stop": Engine.voice_hold_stop,
     "voice.preview": Engine.preview_voice,
     "voice.hush": Engine.hush,
 }
@@ -691,6 +771,7 @@ def serve() -> int:
     from opensky import elements, safety
     from opensky.elements import make_reader
     from opensky.llm import make_client
+    from opensky.knowledge import KnowledgeBase
     from opensky.logs import setup_logging
     from opensky.monitor import InputMonitor
     from opensky.screen import capture, enable_dpi_awareness
@@ -703,8 +784,10 @@ def serve() -> int:
     emit = _stdout_emitter()
     cfg = load_config()
     executor = Executor(cfg.mouse_speed)
+    knowledge = KnowledgeBase()
     toolbox = ToolBox(executor, capture=lambda: capture(cfg.screenshot_max_width, cfg.grid and not toolbox.relative),
-                      overlay=JsonOverlay(emit, on_say=lambda text: engine.speak(text)), reader=make_reader())
+                      overlay=JsonOverlay(emit, on_say=lambda text: engine.speak(text)), reader=make_reader(),
+                      knowledge=knowledge)
 
     def make_agent(engine: Engine) -> Agent:
         _, model, _ = engine.cfg.resolve()
@@ -722,7 +805,7 @@ def serve() -> int:
         agent = Agent(make_client(engine.cfg), model, toolbox, max_steps=engine.cfg.max_steps,
                       keep_screenshots=engine.cfg.keep_screenshots, settle_seconds=engine.cfg.settle_seconds,
                       confirm=confirm, confirm_all=engine.cfg.confirm_all_actions, on_event=engine.on_agent_event,
-                      instructions=engine.cfg.instructions)
+                      instructions=engine.cfg.instructions, knowledge=knowledge)
         if previous is not None:  # same conversation, current system prompt
             agent.messages = [agent.messages[0], *previous.messages[1:]]
         return agent

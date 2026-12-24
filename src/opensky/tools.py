@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Callable, Protocol
 
 from opensky import elements as uia
+from opensky.knowledge import KnowledgeBase
 from opensky.screen import Screenshot, changed_share
 
 log = logging.getLogger("opensky.tools")
@@ -135,6 +136,17 @@ SCHEMAS: list[dict] = [
         ["shape", "x", "y"],
     ),
     _fn("say", "Show a short caption on screen for the user.", {"text": {"type": "string"}}, ["text"]),
+    _fn(
+        "terminal",
+        "Run an argv command without a shell in the current task directory. Read-only inspection and reversible workspace changes (mkdir, touch, no-clobber cp/mv, git add, git restore --staged) run directly. Use the internal opensky-knowledge list/read/write commands for the private ~/.opensky/knowledge Markdown base. Overwrites, deletions, code execution, and uncertain commands require user approval. Set sensitive=true when unsure. Use cwd only inside the task directory.",
+        {
+            "command": {"type": "array", "items": {"type": "string", "maxLength": 20000}, "minItems": 1, "maxItems": 64},
+            "cwd": {"type": "string", "description": "working directory inside the current task directory"},
+            "sensitive": _SENSITIVE,
+            "reason": _REASON,
+        },
+        ["command"],
+    ),
     _fn("clear_annotations", "Remove everything drawn on the overlay.", {}),
     _fn(
         "style_captions",
@@ -166,6 +178,7 @@ class ToolBox:
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
         reader=None,  # elements.Reader: the controls on screen; None to work from pixels alone
+        knowledge: KnowledgeBase | None = None,
     ):
         self.executor = executor
         self._capture = capture
@@ -173,6 +186,7 @@ class ToolBox:
         self.sleep = sleep
         self.clock = clock
         self.reader = reader
+        self.knowledge = knowledge
         self.elements: list[uia.Element] = []  # the newest list the model was given
         self.last: Screenshot | None = None
         self.relative = False  # the model gives positions from 0 to 1000 instead of in screenshot pixels
@@ -354,6 +368,11 @@ class ToolBox:
         if name == "say":
             ov.say(str(args["text"]))
             return ToolResult("Shown.")
+
+        if name == "terminal":
+            from opensky.terminal import Terminal
+
+            return ToolResult(Terminal(knowledge=self.knowledge).run(args))
 
         if name == "clear_annotations":
             ov.clear()
