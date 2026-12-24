@@ -409,6 +409,8 @@ class Engine:
         self.hush()
         self.wake()
         self.listen()
+        if not self.running:  # a task is about to be said: have the model's connection open by then
+            self.prewarm()
 
     def wake(self) -> None:
         self.awake_until = time.monotonic() + AWAKE_SECONDS
@@ -652,6 +654,9 @@ class JsonOverlay:
 
     def pulse(self, x, y):
         self._send("pulse", x=x, y=y)
+
+    def move(self, x, y):
+        self._send("move", x=x, y=y)
 
     def style(self, background, color):
         self._send("style", background=background, color=color)
