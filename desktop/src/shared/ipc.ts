@@ -30,6 +30,8 @@ export interface Provider {
   installed: boolean;
   sign_in: string;
   help: string;
+  hint: string;
+  custom: boolean;
   has_key: boolean;
 }
 

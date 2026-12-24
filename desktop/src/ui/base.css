@@ -1,21 +1,43 @@
+/* OpenSky at night, drawn from its own logo: the navy at the top of the icon for
+   surfaces, its sky blue for anything you can press, and its pink target ring
+   (the same pink as the on-screen pointer) for the one live state: listening.
+   No gradients and no glows: flat panels and hairlines, like the website. */
+
 :root {
-  --paper: oklch(98.3% 0.014 85);
-  --paper-2: oklch(96.4% 0.018 85);
-  --paper-3: oklch(93.8% 0.02 85);
-  --card: oklch(99.4% 0.006 90);
-  --ink: oklch(23% 0.035 245);
-  --ink-2: oklch(36% 0.035 245);
-  --muted: oklch(50% 0.025 240);
-  --rule: oklch(89.5% 0.008 230);
-  --accent: oklch(50% 0.12 234);
-  --accent-hi: oklch(44% 0.12 236);
-  --accent-ink: oklch(99% 0.003 95);
-  --accent-soft: oklch(94% 0.025 220);
-  --focus: oklch(56% 0.14 234);
-  --error: oklch(52% 0.19 27);
-  --success: oklch(50% 0.12 150);
-  --warn-soft: oklch(95.5% 0.045 85);
-  --night: oklch(21% 0.04 250);
+  color-scheme: dark;
+
+  /* surfaces: the logo's navy, hue 265, from the window to a hovered control */
+  --void: oklch(17% 0.03 265);
+  --night: oklch(20% 0.035 265);
+  --night-2: oklch(24% 0.038 265);
+  --night-3: oklch(28.5% 0.04 265);
+  --card: oklch(22% 0.04 265 / 0.97); /* the website's product panel */
+  --rule: oklch(33% 0.035 265);
+  --rule-hi: oklch(45% 0.045 262);
+
+  /* text */
+  --ink: oklch(96% 0.006 250);
+  --ink-2: oklch(84% 0.014 255);
+  --muted: oklch(70% 0.02 258);
+  --faint: oklch(57% 0.022 260);
+
+  /* the logo's sky blue, for what you can press */
+  --accent: oklch(75% 0.12 255);
+  --accent-hi: oklch(81% 0.1 252);
+  --accent-ink: oklch(19% 0.045 265);
+  --accent-soft: oklch(75% 0.12 255 / 0.14);
+  --focus: oklch(81% 0.1 252);
+
+  /* the logo's target and the pointer's pink: OpenSky is listening */
+  --live: oklch(66% 0.22 12);
+  --live-ink: oklch(98% 0.01 12);
+
+  --error: oklch(74% 0.15 35);
+  --success: oklch(80% 0.13 155);
+  --warn: oklch(84% 0.12 80);
+  --warn-soft: oklch(26.5% 0.04 265);
+  --warn-rule: oklch(84% 0.12 80 / 0.45);
+
   --font-display: 'Funnel Display', ui-sans-serif, system-ui, sans-serif;
   --font-body: 'Funnel Sans', ui-sans-serif, system-ui, sans-serif;
   --radius-card: 22px;
@@ -24,8 +46,10 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-micro: 120ms;
   --dur-short: 220ms;
-  --shadow-card: 0 22px 48px -22px oklch(40% 0.09 230 / 0.45), 0 2px 6px -2px oklch(30% 0.05 230 / 0.18);
-  --edge-light: inset 0 1px 0 oklch(100% 0 0 / 0.9), inset 0 0 0 1px oklch(100% 0 0 / 0.55);
+  --shadow-card:
+    0 24px 48px -22px oklch(8% 0.03 265 / 0.7),
+    0 2px 6px -2px oklch(8% 0.03 265 / 0.5);
+  --edge-light: inset 0 1px 0 oklch(100% 0 0 / 0.06);
 }
 
 *,
@@ -40,12 +64,14 @@ body {
   overflow-x: clip;
   font-family: var(--font-body);
   color: var(--ink);
+  background: var(--void);
   -webkit-font-smoothing: antialiased;
 }
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -59,6 +85,11 @@ button {
   outline-offset: 2px;
 }
 
+::selection {
+  background: oklch(75% 0.12 255 / 0.35);
+  color: var(--ink);
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -68,7 +99,7 @@ button {
   padding: 0 18px;
   border: 1px solid var(--rule);
   border-radius: var(--radius-pill);
-  background: var(--card);
+  background: var(--night-2);
   font-weight: 600;
   transition:
     transform var(--dur-micro) var(--ease-out),
@@ -77,7 +108,8 @@ button {
 }
 
 .btn:hover {
-  border-color: var(--ink-2);
+  border-color: var(--rule-hi);
+  background: var(--night-3);
 }
 
 .btn:active {
@@ -106,8 +138,8 @@ kbd {
   padding: 2px 7px;
   border-radius: 6px;
   border: 1px solid var(--rule);
-  background: var(--paper-2);
-  color: var(--muted);
+  background: var(--night-3);
+  color: var(--ink-2);
 }
 
 @media (prefers-reduced-motion: reduce) {

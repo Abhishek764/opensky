@@ -18,10 +18,10 @@ body.bar-page {
 }
 
 .card {
-  background: var(--card);
   border-radius: var(--radius-card);
+  border: 1px solid var(--rule);
+  background: var(--card);
   box-shadow: var(--shadow-card), var(--edge-light);
-  border: 1px solid oklch(88% 0.012 230 / 0.8);
   overflow: hidden;
   animation: rise var(--dur-short) var(--ease-out);
 }
@@ -50,6 +50,7 @@ body.bar-page {
   font-family: var(--font-display);
   font-size: 21px;
   letter-spacing: -0.01em;
+  color: var(--ink);
 }
 
 .heard:empty::before {
@@ -58,7 +59,7 @@ body.bar-page {
 }
 
 .bar[data-listening='true'] .heard:empty::before {
-  color: var(--accent);
+  color: var(--ink-2);
 }
 
 .mic {
@@ -79,19 +80,20 @@ body.bar-page {
 }
 
 .mic:hover {
-  background: oklch(90% 0.045 225);
+  background: oklch(75% 0.12 255 / 0.24);
 }
 
 .mic:active {
   transform: scale(0.94);
 }
 
+/* the level ring: it swells with the voice, like the logo's target ring */
 .mic::before {
   content: '';
   position: absolute;
   inset: -4px;
   border-radius: 50%;
-  border: 2px solid var(--accent);
+  border: 2px solid var(--live);
   opacity: 0;
   transform: scale(calc(1 + var(--level) * 6));
   transition:
@@ -100,15 +102,13 @@ body.bar-page {
 }
 
 .bar[data-listening='true'] .mic {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--live);
+  color: var(--live-ink);
 }
 
 .bar[data-listening='true'] .mic::before {
-  opacity: 0.45;
+  opacity: 0.5;
 }
-
-
 
 .icon-btn {
   display: grid;
@@ -126,7 +126,7 @@ body.bar-page {
 }
 
 .icon-btn:hover {
-  background: var(--paper-2);
+  background: var(--night-3);
   color: var(--ink);
 }
 
@@ -170,7 +170,7 @@ body.bar-page {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--rule);
+  background: var(--faint);
 }
 
 .feed li[data-kind='tool']::before {
@@ -179,6 +179,11 @@ body.bar-page {
 
 .feed li[data-kind='say'] {
   color: var(--ink);
+}
+
+.feed li[data-kind='you'] {
+  color: var(--ink);
+  font-style: italic;
 }
 
 .feed li[data-kind='error'] {
@@ -193,6 +198,7 @@ body.bar-page {
   margin: 0 12px 12px;
   padding: 14px 16px;
   border-radius: var(--radius-inner);
+  border: 1px solid var(--warn-rule);
   background: var(--warn-soft);
 }
 
@@ -200,11 +206,13 @@ body.bar-page {
   margin: 0 0 12px;
   font-size: 15px;
   line-height: 1.45;
+  color: var(--ink);
 }
 
 .confirm__text::before {
   content: 'Allow this? ';
   font-weight: 600;
+  color: var(--warn);
 }
 
 .confirm__hint {
@@ -248,28 +256,31 @@ body.bar-page {
   text-underline-offset: 3px;
 }
 
-/* the working pill: dark so it reads on any screen; type, talk or stop from it */
+/* the working pill: reads on any screen; type, talk or stop from it */
 .pill {
   display: none;
   align-items: center;
   gap: 10px;
   height: 48px;
   padding: 0 6px 0 12px;
+  border: 1px solid var(--rule);
   border-radius: var(--radius-pill);
-  background: oklch(21% 0.04 250 / 0.94);
-  color: var(--accent-ink);
-  box-shadow: 0 12px 28px -10px oklch(15% 0.04 250 / 0.55);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--shadow-card), var(--edge-light);
   font-size: 14px;
   animation: rise var(--dur-short) var(--ease-out);
 }
 
+/* the only spinner in the app: a ring with one bright arc */
 .pill__orb {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: conic-gradient(from 0deg, oklch(80% 0.1 220), oklch(62% 0.15 240), oklch(92% 0.05 200), oklch(80% 0.1 220));
-  animation: spin 1.6s linear infinite;
+  border: 2px solid var(--rule-hi);
+  border-top-color: var(--accent);
+  animation: spin 0.9s linear infinite;
 }
 
 .pill__status {
@@ -284,12 +295,12 @@ body.bar-page {
   flex: none;
   width: 32px;
   height: 32px;
-  background: oklch(30% 0.04 250);
-  color: var(--accent-ink);
+  background: var(--night-3);
+  color: var(--accent);
 }
 
 .mic--small:hover {
-  background: oklch(36% 0.05 250);
+  background: var(--rule);
 }
 
 .pill__stop {
@@ -301,8 +312,8 @@ body.bar-page {
   padding: 0 14px;
   border: 0;
   border-radius: var(--radius-pill);
-  background: oklch(96% 0.01 240);
-  color: oklch(25% 0.04 250);
+  background: var(--ink);
+  color: var(--accent-ink);
   font: inherit;
   font-weight: 600;
   transition:
@@ -319,7 +330,7 @@ body.bar-page {
 }
 
 .pill button:focus-visible {
-  outline: 2px solid oklch(80% 0.1 220);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 

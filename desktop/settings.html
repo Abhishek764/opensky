@@ -33,6 +33,14 @@
           </div>
         </div>
 
+        <p class="hint" hidden></p>
+
+        <label class="field custom-only">
+          <span class="field__label">Name</span>
+          <input id="provider_name" type="text" autocomplete="off" spellcheck="false" maxlength="40"
+                 pattern="[a-z0-9][a-z0-9_-]*" placeholder="my-server" />
+        </label>
+
         <label class="field key-only">
           <span class="field__label">API key</span>
           <input id="api_key" type="password" autocomplete="off" spellcheck="false" />
@@ -48,11 +56,12 @@
           <datalist id="models"></datalist>
         </label>
 
-        <details class="no-plan">
+        <details class="endpoint no-plan">
           <summary>Custom endpoint</summary>
           <label class="field">
             <span class="field__label">Base URL</span>
             <input id="base_url" type="url" autocomplete="off" spellcheck="false" placeholder="https://" />
+            <span class="field__help">Any OpenAI-compatible endpoint: its <code>/v1</code> root, with no trailing slash needed. Your key is only ever sent here.</span>
           </label>
         </details>
 
