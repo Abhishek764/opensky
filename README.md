@@ -99,7 +99,7 @@ export OPENAI_API_KEY=sk-...          # Windows PowerShell: $env:OPENAI_API_KEY=
 opensky doctor --ping                  # checks screen capture, input, key, model
 ```
 
-Then start the desktop app on Windows or macOS with Node 22:
+Then start the desktop app on Windows or macOS with Node 22.18 or newer:
 
 ```bash
 cd desktop

@@ -40,7 +40,10 @@ export class Cursor {
     this.place(to);
     this.show();
     if (!duration) return 0;
-    this.move = this.pointer.animate(poses.map((pose) => ({ transform: transform(pose) })), { duration });
+    this.move = this.pointer.animate(
+      poses.map((pose) => ({ transform: transform(pose) })),
+      { duration },
+    );
     this.trail.forEach((dot, i) => {
       const fade = 0.5 * (1 - i / this.trail.length);
       const frames = poses.map((pose, n) => ({

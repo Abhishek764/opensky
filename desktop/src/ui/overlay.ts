@@ -85,9 +85,7 @@ function wake(): void {
 
 function draw(now: number): void {
   frame = 0;
-  items = items.filter(
-    (i) => !(i.kind === 'pulse' && now - i.t > PULSE_MS) && !(i.kind === 'pointer' && now - i.t > POINTER_MS),
-  );
+  items = items.filter((i) => !(i.kind === 'pulse' && now - i.t > PULSE_MS) && !(i.kind === 'pointer' && now - i.t > POINTER_MS));
   if (caption && now - caption.t > Math.max(CAPTION_MS, caption.text.length * MS_PER_CHARACTER)) caption = null;
   ctx.clearRect(0, 0, innerWidth, innerHeight);
   for (const item of items) if (item.t <= now) drawItem(item, now);
