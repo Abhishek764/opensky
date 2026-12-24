@@ -327,6 +327,28 @@ class Engine:
             log.warning("could not list microphones", exc_info=True)
             return []
 
+    def capture_context(self, _msg: dict) -> str:
+        from opensky import context as ctx
+
+        self.context = {"window": ctx.active_window_title(), "handle": ctx.foreground_handle()}
+        if self.cfg.grab_selection:
+            self.context["selection"] = ctx.grab_selection()
+        label = [f"In: {self.context['window'][:60]}"] if self.context.get("window") else []
+        if self.context.get("selection"):
+            label.append(f"Selection: {len(self.context['selection'])} chars")
+        return "  ".join(label)
+
+    def voice_command(self, command: str, payload: dict) -> None:
+        # Let the shell hand focus back before even a synchronous quick action.
+        if os.getenv("OPENSKY_HYPRLAND") == "1" and sys.platform == "linux" and os.getenv("OPENSKY_SHELL_PID"):
+            if command == "task.confirm" or not self.running:
+                self.emit({"type": "voice.command", "command": command, **payload})
+                return
+        if command == "task.confirm":
+            self.confirm_answer(payload)
+        else:
+            self.run_task(payload)
+
     def run_task(self, msg: dict) -> None:
         text = str(msg.get("text", "")).strip()
         if not text:
@@ -336,6 +358,9 @@ class Engine:
             self.agent.steer(text)
             self.emit({"type": "status", "text": "Got it"})
             return
+        # A quick command also consumes this summon. Never attach its selection to a later task.
+        context = {k: v for k, v in self.context.items() if k in ("window", "selection")}
+        self.context.pop("selection", None)
         answer = self.quick(text)
         if answer is not None:
             self.emit({"type": "finished", "answer": answer})
@@ -348,8 +373,6 @@ class Engine:
             self.agent = self.make_agent(self)
         self.running = True
         self.emit({"type": "working", "on": True})
-        context = {k: v for k, v in self.context.items() if k in ("window", "selection")}
-        self.context.pop("selection", None)  # only send the selection once
         threading.Thread(target=self._work, args=(text, context), daemon=True).start()
 
     def _work(self, text: str, context: dict) -> None:
@@ -522,7 +545,7 @@ class Engine:
             rest = text[answer.end():].strip(" ,.!?")
             if NO.match(text) and rest:  # "no, write to Alex": deny, and say what to do instead
                 self.run_task({"text": rest})
-            self.confirm_answer({"ok": bool(YES.match(text))})
+            self.voice_command("task.confirm", {"ok": bool(YES.match(text))})
             return
         if not self.running and self.cfg.wake_word and time.monotonic() > self.awake_until:
             match = WAKE.match(text)
@@ -535,7 +558,7 @@ class Engine:
                 return
         self.awake_until = 0.0
         self.emit({"type": "transcript", "text": text})
-        self.run_task({"text": text})  # a new task, or a change to the running one
+        self.voice_command("task.run", {"text": text})  # a new task, or a change to the running one
 
     def quit(self) -> None:
         """The user said to close OpenSky: stop work, close the microphone, and tell the app to quit."""
@@ -591,6 +614,7 @@ def _focus_bar(_engine: Engine, msg: dict) -> None:
 COMMANDS: dict[str, Callable[[Engine, dict], Any]] = {
     "hello": Engine.hello,
     "bar.focus": _focus_bar,
+    "bar.context": Engine.capture_context,
     "settings.get": Engine.get_settings,
     "settings.save": Engine.save_settings,
     "models.list": Engine.list_models,
@@ -818,14 +842,7 @@ def serve() -> int:
         if engine.running:
             engine.stop({"why": "Stopped"})
             return
-        context = {"window": ctx.active_window_title(), "handle": ctx.foreground_handle()}
-        if engine.cfg.grab_selection:
-            context["selection"] = ctx.grab_selection()
-        engine.context = context
-        label = [f"In: {context['window'][:60]}"] if context.get("window") else []
-        if context.get("selection"):
-            label.append(f"Selection: {len(context['selection'])} chars")
-        emit({"type": "summon", "label": "  ".join(label)})
+        emit({"type": "summon", "label": engine.capture_context({})})
         engine.voice_start({})  # the shortcut wakes OpenSky: the next sentence needs no "Sky"
 
     def on_takeover(seconds: float) -> None:

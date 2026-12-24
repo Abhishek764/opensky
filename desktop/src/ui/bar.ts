@@ -80,10 +80,24 @@ function decide(ok: boolean): void {
   setMode('working');
 }
 
+// Voice events can arrive while the user is composing a typed task.
+let draft = '';
+heard.addEventListener('input', () => {
+  if (heard.isContentEditable) draft = heard.innerText;
+});
+
 const handlers: Record<string, (event: EngineEvent) => void> = {
+  'dispatch.failed': (event) => {
+    if (typeof event.draft === 'string') draft = event.draft;
+    setMode('idle');
+    heard.contentEditable = 'plaintext-only';
+    heard.textContent = draft;
+    heard.focus();
+    note('error', String(event.text));
+  },
   summon: (event) => {
     if (mode === 'working' || mode === 'confirm') return;
-    if (mode === 'done' && heard.isContentEditable && event.edit !== false) {
+    if (heard.isContentEditable && (draft || (mode === 'done' && event.edit !== false))) {
       heard.focus();
       return;
     }
@@ -131,7 +145,7 @@ const handlers: Record<string, (event: EngineEvent) => void> = {
     answerText.toggleAttribute('hidden', !text);
     setMode('done');
     if (event.edit) {
-      heard.textContent = '';
+      heard.textContent = draft;
       heard.contentEditable = 'plaintext-only';
       heard.dataset.hint = 'Type a follow-up and press Enter';
       heard.setAttribute('aria-label', 'Follow up with OpenSky');
@@ -153,6 +167,7 @@ document.addEventListener('click', (event) => {
   if (action === 'allow') decide(true);
   if (action === 'deny') decide(false);
   if (action === 'new-chat') {
+    draft = '';
     api.command('chat.new');
     clearRun();
     heard.textContent = '';
@@ -173,6 +188,7 @@ heard.addEventListener('keydown', (event) => {
     return;
   }
   heard.removeAttribute('contenteditable');
+  draft = '';
   api.command('task.run', { text });
 });
 

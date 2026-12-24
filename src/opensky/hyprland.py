@@ -84,8 +84,8 @@ def check_input() -> str:
     screen = output()
     if not shutil.which("wtype"):
         raise RuntimeError("Install wtype for keyboard input")
-    if not os.access("/dev/uinput", os.W_OK):
-        raise RuntimeError("No write access to /dev/uinput for mouse buttons")
+    if not os.access("/dev/uinput", os.R_OK | os.W_OK):
+        raise RuntimeError("Need read and write access to /dev/uinput for mouse buttons")
     import evdev
 
     return f"{screen.name} at {screen.scale}x, {evdev.UInput.__name__} and wtype"
@@ -95,11 +95,12 @@ class FailSafeException(RuntimeError):
     """Agent._run_call treats this like the PyAutoGUI corner stop."""
 
 
-def _check_corner(screen: Output) -> None:
+def _check_corner(screen: Output) -> tuple[int, int]:
     x, y = _position()
     right, bottom = screen.logical(screen.width - 1, screen.height - 1)
     if x in (0, right) and y in (0, bottom):
         raise FailSafeException("Pointer in a screen corner")
+    return x, y
 
 
 class Desktop:
@@ -154,11 +155,12 @@ class Desktop:
         code = {"left": ec.BTN_LEFT, "right": ec.BTN_RIGHT, "middle": ec.BTN_MIDDLE}[button]
         mouse = self._device()
         self.moveTo(x, y)
-        target = output().logical(x, y)
+        screen = output()
+        target = screen.logical(x, y)
         for i in range(clicks):
             if i:
                 time.sleep(interval)
-            if _position() != target:
+            if _check_corner(screen) != target:
                 raise RuntimeError("Pointer moved before click")
             mouse.write(ec.EV_KEY, code, 1)
             try:
@@ -172,6 +174,9 @@ class Desktop:
 
         mouse = self._device()
         self.moveTo(x1, y1)
+        screen = output()
+        if _check_corner(screen) != screen.logical(x1, y1):
+            raise RuntimeError("Pointer moved before drag")
         mouse.write(ec.EV_KEY, ec.BTN_LEFT, 1)
         try:
             mouse.syn()
@@ -198,7 +203,9 @@ class Desktop:
 
     def hotkey(self, *keys: str) -> None:
         names = {"enter": "Return", "esc": "Escape", "space": "space", "tab": "Tab",
-                 "backspace": "BackSpace", "pageup": "Page_Up", "pagedown": "Page_Down"}
+                 "backspace": "BackSpace", "pageup": "Page_Up", "pagedown": "Page_Down",
+                 "add": "KP_Add", "subtract": "KP_Subtract", "volumeup": "XF86AudioRaiseVolume",
+                 "volumedown": "XF86AudioLowerVolume", "volumemute": "XF86AudioMute"}
         args = []
         for mod in keys[:-1]:
             if mod not in ("ctrl", "alt", "shift", "win"):

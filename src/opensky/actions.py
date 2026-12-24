@@ -187,6 +187,6 @@ def downloads_folder() -> str:
                                 text=True, check=True, timeout=2).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         folder = os.path.expanduser("~/Downloads")
-    if not os.path.isabs(folder) or not os.path.isdir(folder) or folder == os.path.expanduser("~"):
+    if not os.path.isabs(folder) or not os.path.isdir(folder) or os.path.samefile(folder, os.path.expanduser("~")):
         raise ValueError("Downloads directory is unavailable")
     return folder

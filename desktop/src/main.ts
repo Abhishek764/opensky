@@ -27,6 +27,8 @@ if (started || !app.requestSingleInstanceLock()) app.exit(0);
 if (hyprland && process.argv.includes('--compositor-hotkey')) process.env.OPENSKY_COMPOSITOR_HOTKEY = '1';
 let pendingSummon = hyprland && process.argv.includes('--summon');
 let barReady = false;
+let dispatching = false;
+let capturing = false;
 let taskActive = false;
 
 const BAR_WIDTH = 720;
@@ -182,6 +184,9 @@ function createBar(): void {
     },
     'bar',
   );
+  const invalidateBar = () => { barReady = false; };
+  bar.webContents.on('did-start-loading', invalidateBar);
+  bar.webContents.on('render-process-gone', invalidateBar);
   bar.webContents.on('did-finish-load', () => {
     barReady = true;
     if (pendingSummon) summonShortcut();
@@ -219,7 +224,16 @@ function summonShortcut(): void {
     engine.send('task.stop');
     return;
   }
-  showBar();
+  if (dispatching || capturing) return;
+  if (bar?.isVisible()) {
+    showBar();
+    return;
+  }
+  capturing = true;
+  void engine.request('bar.context').then(
+    (label) => showBar(String(label ?? '')),
+    () => showBar('Could not capture selection'),
+  ).finally(() => { capturing = false; });
 }
 
 function focusBar(): void {
@@ -234,7 +248,11 @@ function focusBar(): void {
 }
 
 function showBar(label = '', typed = hyprland): void {
-  if (!bar) return;
+  if (!bar || (hyprland && (dispatching || taskActive))) return;
+  if (hyprland && !barReady) {
+    pendingSummon = typed;
+    return;
+  }
   clearTimeout(hideTimer);
   if (hyprland) beacon?.showInactive();
   const edit = typed && (barMode === 'idle' || barMode === 'done');
@@ -338,10 +356,39 @@ function toDip(event: EngineEvent): EngineEvent {
   return { ...event, args };
 }
 
+async function dispatchFromBar(type: string, message: Payload, typed: boolean): Promise<void> {
+  if (dispatching) return;
+  dispatching = true;
+  try {
+    if (bar?.isVisible()) {
+      bar.hide();
+      await new Promise((resolve) => setTimeout(resolve, 180));
+    }
+    if (bar?.isFocused()) throw new Error('OpenSky still has keyboard focus. Please try again.');
+    await engine.request(type, message);
+  } catch (error) {
+    if (type === 'task.confirm') engine.send('task.stop');
+    beacon?.showInactive();
+    deliver(bar, { type: 'dispatch.failed', draft: typed ? message.text : undefined, text: String(error) });
+    bar?.show();
+    focusBar();
+  } finally {
+    dispatching = false;
+  }
+}
+
 function route(event: EngineEvent): void {
   switch (event.type) {
     case 'overlay':
       deliver(overlay, toDip(event));
+      return;
+    case 'voice.command':
+      if (hyprland && event.command === 'task.run') {
+        void dispatchFromBar('task.run', { text: String(event.text ?? '') }, false);
+      } else if (hyprland && event.command === 'task.confirm') {
+        deliver(bar, { type: 'working', on: true });
+        void dispatchFromBar('task.confirm', { ok: event.ok === true }, false);
+      }
       return;
     case 'summon':
       showBar(String(event.label ?? ''), false);
@@ -404,10 +451,8 @@ function listen(): void {
     if (!fromApp(event) || !includes(ENGINE_COMMANDS, type)) return;
     try {
       const message = payload(body);
-      if (hyprland && type === 'task.run' && event.sender === bar?.webContents) {
-        // Release keyboard focus before the engine can issue a quick command.
-        bar.hide();
-        setTimeout(() => engine.send(type, message), 180);
+      if (hyprland && event.sender === bar?.webContents && (type === 'task.run' || type === 'task.confirm')) {
+        void dispatchFromBar(type, message, type === 'task.run');
         return;
       }
       engine.send(type, message);

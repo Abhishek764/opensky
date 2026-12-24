@@ -150,3 +150,48 @@ def test_keyboard_repair_only_for_active_bar_without_focus(monkeypatch, active, 
     ))
     _focus_bar(None, {"window": 42})
     assert calls == (["focus", "close"] if expected else ["close"])
+
+
+@pytest.mark.parametrize("key, symbol", [
+    ("add", "KP_Add"), ("subtract", "KP_Subtract"), ("volumeup", "XF86AudioRaiseVolume"),
+    ("volumedown", "XF86AudioLowerVolume"), ("volumemute", "XF86AudioMute"),
+])
+def test_quick_command_keysyms(desktop, monkeypatch, key, symbol):
+    calls = []
+    monkeypatch.setattr(hyprland, "_run", lambda *argv: calls.append(argv))
+    Executor().press([key])
+    assert calls == [("wtype", "-k", symbol)]
+
+
+def test_input_check_requires_read_and_write(desktop, monkeypatch):
+    import os
+
+    monkeypatch.setattr(hyprland.shutil, "which", lambda _: "/bin/wtype")
+    monkeypatch.setattr(os, "access", lambda path, flags: flags == os.W_OK)
+    with pytest.raises(RuntimeError, match="read and write"):
+        hyprland.check_input()
+
+
+@pytest.mark.parametrize("action", ["click", "drag"])
+def test_corner_after_move_prevents_button_down(desktop, monkeypatch, action):
+    codes = SimpleNamespace(EV_KEY=1, BTN_LEFT=272, BTN_RIGHT=273, BTN_MIDDLE=274)
+    monkeypatch.setitem(sys.modules, "evdev", SimpleNamespace(ecodes=codes))
+    mouse = SimpleNamespace(write=lambda *_: pytest.fail("button pressed"))
+    monkeypatch.setattr(hyprland.Desktop, "_device", lambda self: mouse)
+    monkeypatch.setattr(hyprland, "_run", lambda *_: desktop.update(cursorpos={"x": 0, "y": 0}))
+    with pytest.raises(hyprland.FailSafeException):
+        if action == "click":
+            Executor().click(0, 0)
+        else:
+            Executor().drag(0, 0, 500, 500)
+
+
+def test_downloads_cannot_alias_home(monkeypatch, tmp_path):
+    from opensky import actions
+
+    monkeypatch.setattr(actions.sys, "platform", "linux")
+    monkeypatch.setattr(actions.os.path, "expanduser", lambda _: str(tmp_path))
+    monkeypatch.setattr(actions.subprocess, "run", lambda *a, **kw: SimpleNamespace(stdout=str(tmp_path) + "/."))
+    monkeypatch.setattr(actions.subprocess, "Popen", lambda *_: pytest.fail("opened home"))
+    with pytest.raises(ValueError, match="unavailable"):
+        Executor().open("Downloads")

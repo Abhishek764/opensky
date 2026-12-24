@@ -10,7 +10,7 @@ you use. It does not start another desktop.
 
 Install XWayland, `grim`, `wtype` and `hyprctl` through your distribution.
 The optional Python dependency `evdev` provides a virtual mouse through
-`/dev/uinput`. Only use this on a trusted machine where access is already
+read and write access to `/dev/uinput`. Only use this on a trusted machine where access is already
 approved. That permission can inject input into other apps. Do not run
 OpenSky as root or make the device world-writable. No new access to
 physical keyboards or /dev/input/event* is required by this backend.
