@@ -78,6 +78,30 @@ def test_new_chat_starts_a_new_thread():
     assert [t["threadId"] for t in server.turns] == ["t1", "t2"]
 
 
+def test_selected_settings_model_is_used_when_codex_thread_starts():
+    server = FakeServer([json.dumps({"say": "Ready.", "calls": []})])
+    client = CodexClient(connect=lambda: server)
+
+    client.chat.completions.create(
+        model="gpt-selected-in-settings",
+        messages=[{"role": "system", "content": "instructions"}, {"role": "user", "content": "hello"}],
+    )
+
+    assert server.threads[0]["model"] == "gpt-selected-in-settings"
+
+
+def test_codex_default_model_is_used_when_settings_model_is_empty():
+    server = FakeServer([json.dumps({"say": "Ready.", "calls": []})])
+    client = CodexClient(connect=lambda: server)
+
+    client.chat.completions.create(
+        model="",
+        messages=[{"role": "system", "content": "instructions"}, {"role": "user", "content": "hello"}],
+    )
+
+    assert "model" not in server.threads[0]
+
+
 def test_a_failed_turn_is_reported_and_the_next_step_starts_clean():
     broken = FakeServer([RuntimeError("ChatGPT: usage limit reached")])
     fresh = FakeServer([json.dumps({"say": "Back.", "calls": []})])

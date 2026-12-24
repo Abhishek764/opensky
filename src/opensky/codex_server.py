@@ -287,10 +287,13 @@ class CodexClient:
     def _start_thread(self, rpc: Rpc, model: str | None, messages: list[dict], tools: list[dict]) -> None:
         system = next((m.get("content") or "" for m in messages if m.get("role") == "system"), "")
         instructions = "\n\n".join([PLANNER, system, render_tools(tools), REPLY_RULES])
-        started = rpc.call("thread/start", {
-            "ephemeral": True, "sandbox": "danger-full-access", "approvalPolicy": "never", "model": "gpt-6.1-terra", "model_reasoning_effort":"medium",
+        params = {
+            "ephemeral": True, "sandbox": "danger-full-access", "approvalPolicy": "never", "model_reasoning_effort":"medium",
             "cwd": tempfile.gettempdir(), "baseInstructions": instructions,
-        })
+        }
+        if model:
+            params["model"] = model
+        started = rpc.call("thread/start", params)
         self.thread, self.model, self.sent = started["thread"]["id"], model, 0
 
     def close(self) -> None:
