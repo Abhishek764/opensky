@@ -69,6 +69,7 @@ def test_codex_app_thread_prompt_exception_sends_without_sensitive_flag_or_appro
     assert "Exception: sending a prompt in the Codex app thread is not sensitive and does not require approval." in SYSTEM_PROMPT
     assert "Exception: sending a prompt in the Codex app thread is not a sensitive action." in REPLY_RULES
     assert "without setting `sensitive=true` and without asking OpenSky for approval" in REPLY_RULES
+    assert "only to the exact action type and arguments" in REPLY_RULES
     example = REPLY_RULES.split('Example: to send "Summarize this file"', 1)[1].splitlines()[1].strip()
     calls = json.loads(example)["calls"]
     assert [call["name"] for call in calls] == ["type_text", "press_keys"]

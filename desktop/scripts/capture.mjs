@@ -80,7 +80,7 @@ const BAR = [
       { type: 'transcript', text: "Reply to Alex that I'll be there at 3" },
       { type: 'working', on: true },
       { type: 'tool', text: 'Writing the reply to Alex' },
-      { type: 'confirm', text: 'press(element=12) on button "Send" — sends the email to Alex' },
+      { type: 'confirm', allow_always: true, text: 'press(element=12) on button "Send" — sends the email to Alex' },
     ],
   },
   {

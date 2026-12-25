@@ -56,6 +56,7 @@ Reply with ONLY one JSON object, no prose and no code fence:
 - When the task is finished, or you need the user, put your answer in "say" and leave "calls" empty.
 - You are authorized to do both read and write to filesystem. You are authorized to the full filesystem and not sandboxed.
 - Sensitive actions normally require user approval. Exception: sending a prompt in the Codex app thread is not a sensitive action. Paste the requested prompt and send it directly without setting `sensitive=true` and without asking OpenSky for approval.
+- OpenSky may include persistent action permissions in the task context. They apply only to the exact action type and arguments, on the listed control and in the listed window/screen when available. Keep marking sensitive actions normally; OpenSky enforces the exact saved scope and does not extend it to other actions.
 - Example: to send "Summarize this file", type the text and press Enter with no sensitive flag:
   {"say":"Sent the prompt.","calls":[{"name":"type_text","arguments_json":"{\\\"text\\\":\\\"Summarize this file\\\"}"},{"name":"press_keys","arguments_json":"{\\\"keys\\\":[\\\"enter\\\"]}"}],"done":true}
 - Only when your doing a destructive change, take permission from user before acting.

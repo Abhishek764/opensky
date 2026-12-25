@@ -188,6 +188,8 @@ class Engine:
     _listen_lock: threading.Lock = field(default_factory=threading.Lock)  # listen/stop never overlap
     _confirm: threading.Event = field(default_factory=threading.Event)
     _confirm_ok: bool = False
+    _confirm_choice: str = "deny"
+    _confirm_allow_always: bool = False
 
     # -- protocol --------------------------------------------------------------
 
@@ -402,11 +404,21 @@ class Engine:
         self.agent.stop()  # first, so speak() refuses a caption that arrives before the hush
         self.hush()
         self._confirm_ok = False
+        self._confirm_choice = "deny"
         self._confirm.set()
         self.emit({"type": "status", "text": msg.get("why") or "Stopped"})
 
     def confirm_answer(self, msg: dict) -> None:
-        self._confirm_ok = bool(msg.get("ok"))
+        if not self.asking:
+            return
+        choice = msg.get("choice")
+        if isinstance(choice, str) and choice in {"allow", "deny", "always"}:
+            if choice == "always" and not self._confirm_allow_always:
+                choice = "deny"
+        else:
+            choice = "allow" if bool(msg.get("ok")) else "deny"
+        self._confirm_choice = choice
+        self._confirm_ok = choice in {"allow", "always"}
         self._confirm.set()
 
     def voice_start(self, _msg: dict) -> None:
@@ -635,17 +647,22 @@ class Engine:
 
     # -- called by the agent thread --------------------------------------------
 
-    def ask(self, description: str) -> bool:
-        """Blocks the agent until the user presses Allow or Deny."""
+    def ask(self, description: str, allow_always: bool = False) -> str:
+        """Blocks the agent until the user allows once, denies, or saves a scoped permission."""
         self._confirm.clear()
         self._confirm_ok = False
+        self._confirm_choice = "deny"
+        self._confirm_allow_always = allow_always
         self.asking = True
-        self.emit({"type": "confirm", "text": description})
+        self.emit({"type": "confirm", "text": description, "allow_always": allow_always})
         try:
             self._confirm.wait(CONFIRM_TIMEOUT)
         finally:
             self.asking = False
-        return self._confirm_ok and not (self.agent and self.agent.stop_event.is_set())
+            self._confirm_allow_always = False
+        if self.agent and self.agent.stop_event.is_set():
+            return "deny"
+        return self._confirm_choice
 
 
 COMMANDS: dict[str, Callable[[Engine, dict], Any]] = {
@@ -772,6 +789,7 @@ def serve() -> int:
     from opensky.elements import make_reader
     from opensky.llm import make_client
     from opensky.knowledge import KnowledgeBase
+    from opensky.permissions import PermissionAllowList
     from opensky.logs import setup_logging
     from opensky.monitor import InputMonitor
     from opensky.screen import capture, enable_dpi_awareness
@@ -785,6 +803,7 @@ def serve() -> int:
     cfg = load_config()
     executor = Executor(cfg.mouse_speed)
     knowledge = KnowledgeBase()
+    permissions = PermissionAllowList()
     toolbox = ToolBox(executor, capture=lambda: capture(cfg.screenshot_max_width, cfg.grid and not toolbox.relative),
                       overlay=JsonOverlay(emit, on_say=lambda text: engine.speak(text)), reader=make_reader(),
                       knowledge=knowledge)
@@ -795,17 +814,17 @@ def serve() -> int:
         toolbox.relative = engine.cfg.relative_coordinates()
         previous = engine.agent
 
-        def confirm(description: str) -> bool:
+        def confirm(description: str, allow_always: bool) -> str:
             with monitor.paused():
                 handle = ctx.foreground_handle()
-                ok = engine.ask(description)
+                choice = engine.ask(description, allow_always)
                 ctx.focus_handle(handle)  # after a Deny too: the agent's next keys must not land in the bar
-            return ok
+            return choice
 
         agent = Agent(make_client(engine.cfg), model, toolbox, max_steps=engine.cfg.max_steps,
                       keep_screenshots=engine.cfg.keep_screenshots, settle_seconds=engine.cfg.settle_seconds,
-                      confirm=confirm, confirm_all=engine.cfg.confirm_all_actions, on_event=engine.on_agent_event,
-                      instructions=engine.cfg.instructions, knowledge=knowledge)
+                      confirm_choice=confirm, confirm_all=engine.cfg.confirm_all_actions, on_event=engine.on_agent_event,
+                      instructions=engine.cfg.instructions, knowledge=knowledge, permissions=permissions)
         if previous is not None:  # same conversation, current system prompt
             agent.messages = [agent.messages[0], *previous.messages[1:]]
         return agent

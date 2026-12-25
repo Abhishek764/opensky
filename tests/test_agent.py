@@ -7,6 +7,7 @@ from conftest import FakeClient, FakeTime, make_shot, reply, tool_call
 
 from opensky.agent import Agent
 from opensky.knowledge import KnowledgeBase
+from opensky.permissions import PermissionAllowList
 from opensky.tools import ToolBox
 
 
@@ -163,6 +164,40 @@ def test_model_gets_knowledge_on_task_start_and_after_terminal_updates(executor,
     second = _texts(client.requests[1]["messages"][-1])
     assert "[Persistent knowledge for this task]" in first
     assert "The user is currently organizing Atlas." in second
+
+
+def test_allow_always_persists_exact_scope_and_model_sees_updated_permissions(executor, tmp_path):
+    args = {"text": "Save these exact words", "sensitive": True, "reason": "submit"}
+    call_args = json.dumps(args)
+    client = FakeClient([
+        reply(calls=[tool_call("first", "type_text", call_args)]),
+        reply("Done.", calls=[tool_call("same", "type_text", call_args)], done=True),
+    ])
+    permissions = PermissionAllowList(tmp_path / "allowed-actions.json")
+    asked = []
+    agent, _ = make_agent(
+        client,
+        executor,
+        confirm_choice=lambda description, can_always: asked.append((description, can_always)) or "always",
+        permissions=permissions,
+    )
+
+    assert agent.run("type and submit this", context={"window": "Notes - OpenSky"}) == "Done."
+    assert len(asked) == 1 and asked[0][1] is True
+    assert [call[0] for call in executor.calls] == ["type", "type"]
+    assert "type_text" in client.requests[1]["messages"][-1]["content"]
+    assert permissions.path.exists()
+
+
+def test_allow_always_does_not_grant_a_different_action(executor, tmp_path):
+    permissions = PermissionAllowList(tmp_path / "allowed-actions.json")
+    allowed = permissions.scope("click", {"x": 10, "y": 20}, 'button "Save"', "Editor")
+    permissions.add(allowed)
+
+    assert permissions.allows(allowed)
+    assert not permissions.allows(permissions.scope("click", {"x": 10, "y": 20}, 'button "Delete"', "Editor"))
+    assert not permissions.allows(permissions.scope("click", {"x": 11, "y": 20}, 'button "Save"', "Editor"))
+    assert not permissions.allows(permissions.scope("terminal", {"command": ["rm", "file"]}, None, "Editor"))
 
 
 def test_bad_arguments_reported_to_model(executor):

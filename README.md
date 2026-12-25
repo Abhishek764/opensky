@@ -196,6 +196,13 @@ terminal to inspect files and run commands in the task directory. Read-only
 commands and a small set of recoverable changes can run directly; destructive
 or uncertain commands ask for approval.
 
+Permission prompts offer **Allow**, **Deny**, and **Allow always**. OpenSky
+stores saved grants in `~/.opensky/allowed-actions.json` (or the configured
+OpenSky home). A grant matches only the same action type and exact arguments,
+with the same listed control and active window or screen context when
+available. It does not approve other buttons, commands, or actions with
+different arguments.
+
 OpenSky keeps durable, confirmed learnings in `~/.opensky/knowledge/`. Its
 compact `index.md` links to Markdown pages for user preferences, projects,
 tools, and other useful facts. The model receives this knowledge at the start

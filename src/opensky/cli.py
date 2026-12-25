@@ -21,6 +21,7 @@ def _cmd_run(args) -> int:
     from opensky.agent import Agent
     from opensky.elements import make_reader
     from opensky.llm import make_client
+    from opensky.permissions import PermissionAllowList
     from opensky.screen import capture, enable_dpi_awareness
     from opensky.tools import ToolBox
 
@@ -40,6 +41,14 @@ def _cmd_run(args) -> int:
             return True
         return input(f"Allow {desc}? [y/N] ").strip().lower() in ("y", "yes")
 
+    def confirm_choice(desc: str, allow_always: bool) -> bool | str:
+        if args.yes:
+            return True
+        if not allow_always:
+            return confirm(desc)
+        answer = input(f"Allow {desc}? [y/N/a = allow always] ").strip().lower()
+        return "always" if answer in ("a", "always") else answer in ("y", "yes")
+
     toolbox = ToolBox(Executor(cfg.mouse_speed),
                       capture=lambda: capture(cfg.screenshot_max_width, cfg.grid and not toolbox.relative),
                       reader=make_reader())
@@ -52,8 +61,10 @@ def _cmd_run(args) -> int:
         keep_screenshots=cfg.keep_screenshots,
         settle_seconds=cfg.settle_seconds,
         confirm=confirm,
+        confirm_choice=confirm_choice,
         confirm_all=cfg.confirm_all_actions,
         on_event=on_event,
+        permissions=PermissionAllowList(),
     )
     try:
         print(agent.run(" ".join(args.task), look=not args.no_look))

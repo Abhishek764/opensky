@@ -18,6 +18,7 @@ const context = $('.context');
 const feed = $('.feed');
 const confirmBox = $('.confirm');
 const confirmText = $('.confirm__text');
+const confirmHint = $('.confirm__hint');
 const answer = $('.answer');
 const answerText = $('.answer__text');
 const pillStatus = $('.pill__status');
@@ -89,8 +90,8 @@ function clearRun(): void {
   answerText.textContent = '';
 }
 
-function decide(ok: boolean): void {
-  api.command('task.confirm', { ok });
+function decide(choice: 'allow' | 'deny' | 'always'): void {
+  api.command('task.confirm', { choice });
   setMode('working');
 }
 
@@ -110,6 +111,11 @@ const handlers: Record<string, (event: EngineEvent) => void> = {
   error: (event) => note('error', String(event.text ?? '')),
   confirm: (event) => {
     confirmText.textContent = String(event.text ?? '');
+    $<HTMLButtonElement>('[data-action="allow-always"]').disabled = event.allow_always !== true;
+    confirmHint.textContent =
+      event.allow_always === true
+        ? 'Allow always saves this exact action and arguments for the same control and window.'
+        : 'Say “yes” or “no”';
     setMode('confirm');
   },
   recording: (event) => setListening(Boolean(event.on)),
@@ -160,8 +166,9 @@ document.addEventListener('click', (event) => {
   if (action === 'hide') api.ui('bar:hide');
   if (action === 'mic') micGesture.tap();
   if (action === 'stop') api.command('task.stop');
-  if (action === 'allow') decide(true);
-  if (action === 'deny') decide(false);
+  if (action === 'allow') decide('allow');
+  if (action === 'deny') decide('deny');
+  if (action === 'allow-always') decide('always');
   if (action === 'new-chat') {
     api.command('chat.new');
     clearRun();
@@ -172,7 +179,7 @@ document.addEventListener('click', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
-  if (mode === 'confirm') decide(false);
+  if (mode === 'confirm') decide('deny');
   else if (mode === 'idle' || mode === 'done') api.ui('bar:hide');
 });
 

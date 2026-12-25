@@ -82,6 +82,25 @@ def test_sensitive_action_waits_for_the_user_and_can_be_denied():
     assert shell.executor.calls == []
 
 
+@pytest.mark.parametrize(("allow_always", "choice", "expected"), [
+    (True, "always", "always"),
+    (False, "always", "deny"),
+    (True, "allow", "allow"),
+    (True, "deny", "deny"),
+])
+def test_permission_dialog_returns_the_selected_choice(allow_always, choice, expected):
+    shell = Shell()
+    result = []
+    worker = threading.Thread(target=lambda: result.append(shell.engine.ask("click Send", allow_always)))
+    worker.start()
+    event = shell.next("confirm")
+    assert event["allow_always"] is allow_always
+    shell.send(type="task.confirm", choice=choice)
+    worker.join(timeout=1)
+    assert not worker.is_alive()
+    assert result == [expected]
+
+
 def test_allowed_action_runs():
     shell = Shell([
         reply(calls=[tool_call("1", "type_text", json.dumps({"text": "hello"}))]),
