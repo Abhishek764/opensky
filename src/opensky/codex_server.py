@@ -267,14 +267,7 @@ class CodexClient:
                         calls = reply.feed(piece)
                         if reply.say and not said:
                             said = True
-                            try:
-                                # The spoken caption runs alongside rendering; never wait for speech to finish.
-                                subprocess.Popen(
-                                    ["say", reply.say], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL,
-                                )
-                            except OSError:
-                                log.debug("could not start the say command", exc_info=True)
+                            say_async(reply.say)
                             yield _chunk(content=reply.say)
                         for call in calls:
                             yield _chunk(call=tool_call(call), index=sent)
@@ -316,6 +309,50 @@ def _chunk(content: str | None = None, call: SimpleNamespace | None = None, inde
         calls = [SimpleNamespace(index=index, id=call.id, function=call.function, complete=True)]
     return SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=content, tool_calls=calls))],
                            done=done)
+
+
+class SpeechQueue:
+    """Play spoken replies one at a time without blocking the model/rendering thread."""
+
+    def __init__(self, run: Callable[[str], None]):
+        self._run = run
+        self._items: queue.Queue[str] = queue.Queue()
+        self._worker = threading.Thread(target=self._work, name="opensky-speech", daemon=True)
+        self._worker.start()
+
+    def submit(self, text: str) -> None:
+        self._items.put(text)
+
+    def _work(self) -> None:
+        while True:
+            text = self._items.get()
+            try:
+                self._run(text)
+            except OSError:
+                log.debug("could not start the say command", exc_info=True)
+            finally:
+                self._items.task_done()
+
+
+def _run_say(text: str) -> None:
+    subprocess.run(
+        ["say", text], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        check=False,
+    )
+
+
+_speech_queue: SpeechQueue | None = None
+_speech_queue_lock = threading.Lock()
+
+
+def say_async(text: str) -> None:
+    """Queue speech on one shared worker so captions render immediately and voices never overlap."""
+    global _speech_queue
+    with _speech_queue_lock:
+        if _speech_queue is None:
+            _speech_queue = SpeechQueue(_run_say)
+        speech_queue = _speech_queue
+    speech_queue.submit(text)
 
 
 def _newest_image_url(messages: list[dict]) -> str | None:

@@ -9,7 +9,7 @@ from opensky.engine import Engine
 import queue
 import threading
 
-from opensky.codex_server import AppServer, CodexClient, lean_flags
+from opensky.codex_server import AppServer, CodexClient, SpeechQueue, lean_flags
 from opensky.tools import ToolBox
 
 
@@ -217,18 +217,9 @@ def test_a_plain_request_gets_the_whole_reply():
     assert call.function.name == "click" and json.loads(call.function.arguments) == {"x": 1, "y": 2}
 
 
-def test_spoken_reply_launches_without_waiting_before_rendering(monkeypatch):
-    launched = []
-
-    class LongRunningSpeech:
-        def __init__(self, command, **kwargs):
-            launched.append((command, kwargs))  # the child remains alive after Popen returns
-
-    def blocking_run(*_args, **_kwargs):
-        raise AssertionError("rendering must not wait for speech playback")
-
-    monkeypatch.setattr("opensky.codex_server.subprocess.Popen", LongRunningSpeech)
-    monkeypatch.setattr("opensky.codex_server.subprocess.run", blocking_run)
+def test_spoken_reply_is_queued_without_waiting_before_rendering(monkeypatch):
+    queued = []
+    monkeypatch.setattr("opensky.codex_server.say_async", queued.append)
     server = FakeServer([json.dumps({"say": "Ready.", "calls": []})])
     client = CodexClient(connect=lambda: server)
     chunks = client.chat.completions.create(
@@ -239,7 +230,38 @@ def test_spoken_reply_launches_without_waiting_before_rendering(monkeypatch):
 
     rendered = next(chunks)
     assert rendered.choices[0].delta.content == "Ready."
-    assert launched[0][0] == ["say", "Ready."]
+    assert queued == ["Ready."]
+
+
+def test_speech_queue_serializes_commands_while_submit_stays_non_blocking():
+    first_started = threading.Event()
+    finish_first = threading.Event()
+    second_started = threading.Event()
+    active = 0
+    overlap = []
+    lock = threading.Lock()
+
+    def run(text):
+        nonlocal active
+        with lock:
+            active += 1
+            overlap.append(active)
+        if text == "first":
+            first_started.set()
+            assert finish_first.wait(2)
+        else:
+            second_started.set()
+        with lock:
+            active -= 1
+
+    speech = SpeechQueue(run)
+    speech.submit("first")
+    assert first_started.wait(1)
+    speech.submit("second")  # returns while the first spoken command is still running
+    assert not second_started.wait(0.05)
+    finish_first.set()
+    assert second_started.wait(1)
+    assert max(overlap) == 1
 
 
 def bare_server(messages):
