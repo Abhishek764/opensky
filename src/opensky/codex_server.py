@@ -267,7 +267,14 @@ class CodexClient:
                         calls = reply.feed(piece)
                         if reply.say and not said:
                             said = True
-                            subprocess.run(["say", reply.say], check=False)
+                            try:
+                                # The spoken caption runs alongside rendering; never wait for speech to finish.
+                                subprocess.Popen(
+                                    ["say", reply.say], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL,
+                                )
+                            except OSError:
+                                log.debug("could not start the say command", exc_info=True)
                             yield _chunk(content=reply.say)
                         for call in calls:
                             yield _chunk(call=tool_call(call), index=sent)

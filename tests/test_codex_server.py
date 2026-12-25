@@ -217,6 +217,31 @@ def test_a_plain_request_gets_the_whole_reply():
     assert call.function.name == "click" and json.loads(call.function.arguments) == {"x": 1, "y": 2}
 
 
+def test_spoken_reply_launches_without_waiting_before_rendering(monkeypatch):
+    launched = []
+
+    class LongRunningSpeech:
+        def __init__(self, command, **kwargs):
+            launched.append((command, kwargs))  # the child remains alive after Popen returns
+
+    def blocking_run(*_args, **_kwargs):
+        raise AssertionError("rendering must not wait for speech playback")
+
+    monkeypatch.setattr("opensky.codex_server.subprocess.Popen", LongRunningSpeech)
+    monkeypatch.setattr("opensky.codex_server.subprocess.run", blocking_run)
+    server = FakeServer([json.dumps({"say": "Ready.", "calls": []})])
+    client = CodexClient(connect=lambda: server)
+    chunks = client.chat.completions.create(
+        model=None,
+        messages=[{"role": "user", "content": "start"}],
+        stream=True,
+    )
+
+    rendered = next(chunks)
+    assert rendered.choices[0].delta.content == "Ready."
+    assert launched[0][0] == ["say", "Ready."]
+
+
 def bare_server(messages):
     """An AppServer with no process behind it: `messages` are what codex would print."""
     server = AppServer.__new__(AppServer)
