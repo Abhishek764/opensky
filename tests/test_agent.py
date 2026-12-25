@@ -6,6 +6,8 @@ from types import SimpleNamespace
 from conftest import FakeClient, FakeTime, make_shot, reply, tool_call
 
 from opensky.agent import Agent
+from opensky.knowledge import KnowledgeBase
+from opensky.permissions import PermissionAllowList
 from opensky.tools import ToolBox
 
 
@@ -97,6 +99,107 @@ def test_sensitive_action_without_confirm_is_refused(executor):
     assert executor.calls == []
 
 
+def test_unapproved_terminal_command_is_refused_before_execution(executor, monkeypatch):
+    ran = []
+    monkeypatch.setattr("opensky.terminal.subprocess.run", lambda *a, **kw: ran.append((a, kw)))
+    client = FakeClient([
+        reply(calls=[tool_call("t", "terminal", '{"command":["python","-c","print(1)"]}')]),
+        reply("I need approval to run that command."),
+    ])
+    agent, _ = make_agent(client, executor)
+
+    assert agent.run("run this command") == "I need approval to run that command."
+    assert ran == []
+    assert "declined" in next(m["content"] for m in client.requests[1]["messages"] if m.get("role") == "tool")
+
+
+def test_approved_sensitive_terminal_command_runs_as_argv(executor, monkeypatch):
+    ran = []
+
+    def run(command, **kwargs):
+        ran.append((command, kwargs))
+        return SimpleNamespace(returncode=0, stdout="finished\n", stderr="")
+
+    monkeypatch.setattr("opensky.terminal.subprocess.run", run)
+    approved = []
+    client = FakeClient([reply("Command finished.", calls=[tool_call(
+        "t", "terminal", '{"command":["python","-c","print(1)"],"sensitive":true,"reason":"Run the requested script"}'
+    )], done=True)])
+    agent, _ = make_agent(client, executor, confirm=lambda description: approved.append(description) or True)
+
+    assert agent.run("run a script") == "Command finished."
+    assert "Run the requested script" in approved[0]
+    assert ran[0][0] == ["python", "-c", "print(1)"]
+    assert ran[0][1]["shell"] is False
+    assert "finished" in next(m["content"] for m in agent.messages if m.get("role") == "tool")
+
+
+def test_recoverable_terminal_change_runs_without_approval(executor, monkeypatch):
+    ran = []
+    monkeypatch.setattr("opensky.terminal.subprocess.run", lambda command, **kwargs: (
+        ran.append((command, kwargs)) or SimpleNamespace(returncode=0, stdout="", stderr="")
+    ))
+    client = FakeClient([reply("Created the directory.", calls=[tool_call(
+        "t", "terminal", '{"command":["mkdir","new-folder"]}'
+    )], done=True)])
+    agent, _ = make_agent(client, executor)  # no confirmation callback is provided
+
+    assert agent.run("create a folder named new-folder") == "Created the directory."
+    assert ran[0][0] == ["mkdir", "new-folder"]
+
+
+def test_model_gets_knowledge_on_task_start_and_after_terminal_updates(executor, tmp_path):
+    knowledge = KnowledgeBase(tmp_path / "knowledge")
+    updated = "# Projects\n\nThe user is currently organizing Atlas.\n"
+    command = ["opensky-knowledge", "write", "projects.md", updated]
+    client = FakeClient([
+        reply(calls=[tool_call("k", "terminal", json.dumps({"command": command}))]),
+        reply("I have the updated project context."),
+    ])
+    agent, _ = make_agent(client, executor, knowledge=knowledge)
+    agent.toolbox.knowledge = knowledge
+
+    assert agent.run("continue the project") == "I have the updated project context."
+    first = _texts(client.requests[0]["messages"][1])
+    second = _texts(client.requests[1]["messages"][-1])
+    assert "[Persistent knowledge for this task]" in first
+    assert "The user is currently organizing Atlas." in second
+
+
+def test_allow_always_persists_exact_scope_and_model_sees_updated_permissions(executor, tmp_path):
+    args = {"text": "Save these exact words", "sensitive": True, "reason": "submit"}
+    call_args = json.dumps(args)
+    client = FakeClient([
+        reply(calls=[tool_call("first", "type_text", call_args)]),
+        reply("Done.", calls=[tool_call("same", "type_text", call_args)], done=True),
+    ])
+    permissions = PermissionAllowList(tmp_path / "allowed-actions.json")
+    asked = []
+    agent, _ = make_agent(
+        client,
+        executor,
+        confirm_choice=lambda description, can_always: asked.append((description, can_always)) or "always",
+        permissions=permissions,
+    )
+
+    assert agent.run("type and submit this", context={"window": "Notes - OpenSky"}) == "Done."
+    assert len(asked) == 1 and asked[0][1] is True
+    assert [call[0] for call in executor.calls] == ["type", "type"]
+    assert "type_text" in client.requests[1]["messages"][-1]["content"]
+    assert permissions.path.exists()
+
+
+def test_allow_always_does_not_grant_a_different_action(executor, tmp_path):
+    permissions = PermissionAllowList(tmp_path / "allowed-actions.json")
+    allowed = permissions.scope("click", {"x": 10, "y": 20}, 'button "Save"', "Editor")
+    permissions.add(allowed)
+
+    assert permissions.allows(allowed)
+    assert not permissions.allows(permissions.scope("click", {"x": 10, "y": 20}, 'button "Delete"', "Editor"))
+    assert not permissions.allows(permissions.scope("click", {"x": 11, "y": 20}, 'button "Save"', "Editor"))
+    assert not permissions.allows(permissions.scope("terminal", {"command": ["rm", "file"]}, None, "Editor"))
+
+
 def test_bad_arguments_reported_to_model(executor):
     client = FakeClient([reply(calls=[tool_call("x", "click", "{not json")]), reply("sorry")])
     agent, _ = make_agent(client, executor)
@@ -111,6 +214,91 @@ def test_actions_marked_done_finish_the_task_without_another_look(executor):
     assert agent.run("open it") == "Opened it."
     assert executor.calls[0][0] == "click"
     assert len(client.requests) == 1  # no second model turn just to say it is finished
+
+
+def test_task_plan_is_available_and_open_steps_gate_model_completion(executor):
+    plan = [{"text": "Open the settings page", "status": "pending"}]
+    completed = [{"text": "Open the settings page", "status": "completed", "evidence": "The settings page is visible in the screenshot."}]
+    client = FakeClient([
+        reply(calls=[tool_call("p1", "update_plan", json.dumps({"steps": plan}))]),
+        reply("Everything is done.", calls=[tool_call("say1", "say", '{"text":"Done."}')], done=True),  # gate must reject this
+        reply("The settings page is open.", calls=[tool_call("p2", "update_plan", json.dumps({"steps": completed}))], done=True),
+    ])
+    agent, _ = make_agent(client, executor)
+
+    assert agent.run("open settings") == "The settings page is open."
+    assert any(tool["function"]["name"] == "update_plan" for tool in client.requests[0]["tools"])
+    continuation = client.requests[2]["messages"][-1]["content"]
+    assert "OpenSky checked the current task list" in continuation
+    assert '"status": "pending"' in continuation
+    assert agent.plan == completed
+    assert len(client.requests) == 3
+
+
+def test_blocked_plan_step_allows_a_clear_stop(executor):
+    blocked = [{"text": "Sign in to the account", "status": "blocked", "blocker": "Please sign in, then tell me to continue."}]
+    client = FakeClient([
+        reply("Please sign in, then tell me to continue.",
+              calls=[tool_call("p1", "update_plan", json.dumps({"steps": blocked}))], done=True),
+    ])
+    agent, _ = make_agent(client, executor)
+
+    assert agent.run("open my account") == "Please sign in, then tell me to continue."
+    assert agent.plan == blocked
+    assert len(client.requests) == 1
+
+
+def test_user_change_is_sent_with_plan_and_model_can_replace_it(executor):
+    original = [{"text": "Open the first document", "status": "in_progress"}]
+    revised = [{"text": "Open the second document instead", "status": "pending"}]
+    completed = [{"text": "Open the second document instead", "status": "completed", "evidence": "The second document is visible."}]
+    client = FakeClient([
+        reply(calls=[tool_call("p1", "update_plan", json.dumps({"steps": original})),
+                     tool_call("c1", "click", '{"x":1,"y":1}')]),
+        reply(calls=[tool_call("p2", "update_plan", json.dumps({"steps": revised}))]),
+        reply("Opened the second document.", calls=[tool_call("p3", "update_plan", json.dumps({"steps": completed}))], done=True),
+    ])
+    agent, _ = make_agent(client, executor)
+    real_click = executor.click
+
+    def click_and_steer(*args):
+        real_click(*args)
+        agent.steer("Actually, open the second document instead.")
+
+    executor.click = click_and_steer
+
+    assert agent.run("open the first document") == "Opened the second document."
+    second_turn = client.requests[1]["messages"]
+    assert "Actually, open the second document instead." in _texts(second_turn[-1])
+    assert agent.plan == completed
+
+
+def test_plan_completion_requires_verification_evidence(executor):
+    client = FakeClient([
+        reply("I verified it.", calls=[tool_call(
+            "p1", "update_plan", '{"steps":[{"text":"Open settings","status":"completed"}]}'
+        )]),
+        reply("I need evidence before marking that step complete."),
+    ])
+    agent, _ = make_agent(client, executor)
+
+    assert agent.run("open settings") == "I need evidence before marking that step complete."
+    result = next(m["content"] for m in agent.messages if m.get("role") == "tool")
+    assert "without verification evidence" in result
+    assert agent.plan == []
+
+
+def test_premature_completion_retries_are_bounded(executor):
+    pending = [{"text": "Open the settings page", "status": "pending"}]
+    client = FakeClient([
+        reply(calls=[tool_call("p1", "update_plan", json.dumps({"steps": pending}))]),
+        reply("Done."), reply("Done."), reply("Done."), reply("Done."),
+    ])
+    agent, _ = make_agent(client, executor)
+
+    answer = agent.run("open settings")
+    assert "couldn't verify completion" in answer
+    assert len(client.requests) == 5
 
 
 def test_a_failed_action_is_checked_even_when_marked_done(executor):

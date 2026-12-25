@@ -158,6 +158,12 @@ trying and starts listening again by itself; it stays off only when you mute it.
 comes straight back. An installed OpenSky starts with Windows; switch that off
 with **Start with Windows** in the tray menu.
 
+The bar has a **Hide bar** button when you want it out of the way; the tray
+icon or shortcut brings it back. The working pill stays at the bar's usual
+top-center position. Press and hold either microphone button to record one
+continuous clip until release, including through pauses. A short click keeps
+the microphone's normal on/off behavior.
+
 Everyday commands skip the model and happen at once: "make it bigger", "zoom
 out", "scroll down", "go back", "new tab", "close the tab", "copy", "paste",
 "undo", "save", "press enter", "volume up", "show the desktop", "minimize",
@@ -182,6 +188,27 @@ Transcribing starts as soon as you pause, so the
 text is ready within about 0.1 s of the end of your sentence (measured on five
 spoken commands; 0.55 s without the early start). If you carry on talking, the
 early text is dropped and the whole sentence is transcribed again.
+
+For longer tasks, OpenSky gives the model a task list and checks for unfinished
+steps before accepting a finished reply. A step can be marked blocked when it
+needs your input or another prerequisite. The model can also use the integrated
+terminal to inspect files and run commands in the task directory. Read-only
+commands and a small set of recoverable changes can run directly; destructive
+or uncertain commands ask for approval.
+
+Permission prompts offer **Allow**, **Deny**, and **Allow always**. OpenSky
+stores saved grants in `~/.opensky/allowed-actions.json` (or the configured
+OpenSky home). A grant matches only the same action type and exact arguments,
+with the same listed control and active window or screen context when
+available. It does not approve other buttons, commands, or actions with
+different arguments.
+
+OpenSky keeps durable, confirmed learnings in `~/.opensky/knowledge/`. Its
+compact `index.md` links to Markdown pages for user preferences, projects,
+tools, and other useful facts. The model receives this knowledge at the start
+of each task and after it is updated. It should not contain credentials,
+secrets, transient task state, or highly sensitive personal details.
+
 "Open Chrome," "Open Safari," and similar commands skip the model when OpenSky
 finds the named app in the Windows Start menu or registry, or in a standard
 macOS Applications folder. How soon the app appears depends on its startup time.
@@ -217,6 +244,10 @@ API, so any model with **vision and tool calling** works.
 In the app, open **Settings** (the ⚙ button or the tray icon), pick a
 provider, paste your key and press **Fetch models** to choose from the models
 your key can use. Keys are stored in your OS keychain.
+
+For the ChatGPT plan, the Model field accepts an optional Codex model id. OpenSky
+passes it to the Codex app-server when starting a thread. Leave it empty to let
+Codex choose its default model.
 
 ### Use a plan you already have, no API key
 

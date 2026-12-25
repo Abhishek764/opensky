@@ -1,17 +1,30 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, session, shell, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent,
+  Menu,
+  nativeImage,
+  screen,
+  session,
+  shell,
+  Tray,
+} from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import { Engine, engineCommand } from './engine';
+import { BarAutoHide } from './bar-auto-hide';
+import { registerBarUiActions } from './bar-ui';
 import {
   BAR_MODES,
+  type BarMode,
   CHANNELS,
   ENGINE_COMMANDS,
   ENGINE_REQUESTS,
-  includes,
-  UI_ACTIONS,
-  type BarMode,
   type EngineEvent,
+  includes,
   type Payload,
 } from './shared/ipc';
 
@@ -30,6 +43,7 @@ let overlay: BrowserWindow | null = null;
 let settings: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let barMode: BarMode = 'idle';
+let barHiddenByUser = false;
 let quitting = false; // only Quit, or "Quit OpenSky", ends the app; nothing else closes its windows
 const engine = new Engine(engineCommand());
 const hideFromCapture = !process.env.OPENSKY_SHOW_IN_CAPTURE; // set it to take screenshots of OpenSky itself
@@ -38,13 +52,18 @@ const asset = (name: string) =>
   path.join(app.isPackaged ? path.join(process.resourcesPath, 'assets') : path.join(app.getAppPath(), 'assets'), name);
 
 function load(win: BrowserWindow, page: Page): void {
-  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) void win.loadURL(`${MAIN_WINDOW_VITE_DEV_SERVER_URL}/${page}.html`);
-  else void win.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/${page}.html`));
+  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+    void win.loadURL(`${MAIN_WINDOW_VITE_DEV_SERVER_URL}/${page}.html`);
+  } else {
+    void win.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/${page}.html`));
+  }
 }
 
 function trusted(url: string | undefined): boolean {
   if (!url) return false;
-  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) return url.startsWith(MAIN_WINDOW_VITE_DEV_SERVER_URL);
+  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+    return url.startsWith(MAIN_WINDOW_VITE_DEV_SERVER_URL);
+  }
   return url.startsWith('file://');
 }
 
@@ -59,10 +78,23 @@ function harden(win: BrowserWindow): void {
 function create(options: Electron.BrowserWindowConstructorOptions, page: Page): BrowserWindow {
   const win = new BrowserWindow({
     ...options,
-    show: false,
+    alwaysOnTop: true,
+    show: true,
     icon: asset('icon.ico'),
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
   });
+  win.setAlwaysOnTop(true, 'floating');
+
+  if (process.platform === 'darwin') {
+    win.setVisibleOnAllWorkspaces(true, {
+      visibleOnFullScreen: true,
+    });
+  }
   harden(win);
   load(win, page);
   win.webContents.on('render-process-gone', (_event, details) => {
@@ -88,7 +120,11 @@ const updateExe = path.resolve(path.dirname(process.execPath), '..', 'Update.exe
 const installed = app.isPackaged && fs.existsSync(updateExe);
 
 function loginItem(openAtLogin?: boolean): Electron.Settings {
-  return { openAtLogin, path: updateExe, args: ['--processStart', `"${path.basename(process.execPath)}"`] };
+  return {
+    openAtLogin,
+    path: updateExe,
+    args: ['--processStart', `"${path.basename(process.execPath)}"`],
+  };
 }
 
 function startsWithWindows(): boolean {
@@ -118,7 +154,16 @@ function deliver(win: BrowserWindow | null, event: EngineEvent | Record<string, 
 function createOverlay(): void {
   const { bounds } = screen.getPrimaryDisplay();
   overlay = create(
-    { ...bounds, frame: false, transparent: true, focusable: false, resizable: false, skipTaskbar: true, hasShadow: false, enableLargerThanScreen: true },
+    {
+      ...bounds,
+      frame: false,
+      transparent: true,
+      focusable: false,
+      resizable: false,
+      skipTaskbar: true,
+      hasShadow: false,
+      enableLargerThanScreen: true,
+    },
     'overlay',
   );
   overlay.setIgnoreMouseEvents(true);
@@ -135,12 +180,26 @@ const BEACON = { size: 40, top: 4 }; // a small dot, top middle of the screen, a
 
 function placeBeacon(): void {
   const area = screen.getPrimaryDisplay().workArea;
-  beacon?.setBounds({ width: BEACON.size, height: BEACON.size, x: Math.round(area.x + (area.width - BEACON.size) / 2), y: area.y + BEACON.top });
+  beacon?.setBounds({
+    width: BEACON.size,
+    height: BEACON.size,
+    x: Math.round(area.x + (area.width - BEACON.size) / 2),
+    y: area.y + BEACON.top,
+  });
 }
 
 function createBeacon(): void {
   beacon = create(
-    { width: BEACON.size, height: BEACON.size, frame: false, transparent: true, focusable: false, resizable: false, skipTaskbar: true, hasShadow: false },
+    {
+      width: BEACON.size,
+      height: BEACON.size,
+      frame: false,
+      transparent: true,
+      focusable: false,
+      resizable: false,
+      skipTaskbar: true,
+      hasShadow: false,
+    },
     'beacon',
   );
   placeBeacon();
@@ -176,16 +235,17 @@ function createBar(): void {
     if (!quitting) createBar(); // however it went, OpenSky keeps its bar until Quit
   });
   bar.on('blur', () => {
-    if (barMode === 'idle' || barMode === 'done') bar?.hide();
+    if (!barAutoHide.isHeld && (barMode === 'idle' || barMode === 'done')) bar?.hide();
   });
 }
 
 const BAR_LINGER_MS = 12_000; // an idle or finished bar steps aside on its own
-let hideTimer: NodeJS.Timeout | undefined;
+const barAutoHide = new BarAutoHide(BAR_LINGER_MS, () => bar?.hide());
 
 // OpenSky is driven by voice, so the bar never takes focus: keys go on reaching the user's app.
 function showBar(label = ''): void {
   if (!bar) return;
+  barHiddenByUser = false;
   deliver(bar, { type: 'summon', label });
   bar.showInactive();
   bar.moveTop();
@@ -194,20 +254,19 @@ function showBar(label = ''): void {
 function layoutBar(mode: BarMode, height: number): void {
   if (!bar) return;
   barMode = mode;
-  clearTimeout(hideTimer);
-  if (mode === 'idle' || mode === 'done') hideTimer = setTimeout(() => bar?.hide(), BAR_LINGER_MS);
+  barAutoHide.update(mode);
   const area = screen.getPrimaryDisplay().workArea;
   if (mode === 'working') {
-    // A small pill at the bottom: the user can stop the task or change it from here.
+    // The compact working pill stays at the bar's usual top-center position.
     // It never takes focus on its own, so the agent's typing still reaches the user's app.
     bar.setIgnoreMouseEvents(false);
     bar.setBounds({
       width: PILL.width,
       height: PILL.height,
       x: Math.round(area.x + (area.width - PILL.width) / 2),
-      y: area.y + area.height - PILL.height - 12,
+      y: Math.round(area.y + area.height * 0.18),
     });
-    if (!bar.isVisible()) bar.showInactive();
+    if (!barHiddenByUser && !bar.isVisible()) bar.showInactive();
     return;
   }
   bar.setIgnoreMouseEvents(false);
@@ -218,7 +277,7 @@ function layoutBar(mode: BarMode, height: number): void {
     x: Math.round(area.x + (area.width - BAR_WIDTH) / 2),
     y: Math.round(area.y + area.height * 0.18),
   });
-  if (mode === 'confirm' || mode === 'done') {
+  if (!barHiddenByUser && (mode === 'confirm' || mode === 'done')) {
     bar.show();
     bar.moveTop();
     bar.focus();
@@ -232,7 +291,15 @@ function openSettings(): void {
     return;
   }
   settings = create(
-    { width: 880, height: 680, minWidth: 760, minHeight: 560, title: 'OpenSky settings', autoHideMenuBar: true, backgroundColor: '#fbf8f1' },
+    {
+      width: 880,
+      height: 680,
+      minWidth: 760,
+      minHeight: 560,
+      title: 'OpenSky settings',
+      autoHideMenuBar: true,
+      backgroundColor: '#fbf8f1',
+    },
     'settings',
   );
   settings.once('ready-to-show', () => settings?.show());
@@ -243,7 +310,10 @@ function openSettings(): void {
 }
 
 function createTray(): void {
-  const image = nativeImage.createFromPath(asset('tray.png')).resize({ width: 16, height: 16 });
+  const image = nativeImage.createFromPath(asset('tray.png')).resize({
+    width: 16,
+    height: 16,
+  });
   tray = new Tray(image);
   tray.setToolTip('OpenSky');
   tray.setContextMenu(
@@ -271,10 +341,18 @@ function toDip(event: EngineEvent): EngineEvent {
   if (process.platform === 'darwin') return event;
   const scale = screen.getPrimaryDisplay().scaleFactor;
   const args = { ...(event.args as Record<string, unknown>) };
-  for (const key of GEOMETRY_KEYS) if (typeof args[key] === 'number') args[key] = (args[key] as number) / scale;
+  for (const key of GEOMETRY_KEYS) {
+    if (typeof args[key] === 'number') {
+      args[key] = (args[key] as number) / scale;
+    }
+  }
   if (args.geom && typeof args.geom === 'object') {
     const geom = { ...(args.geom as Record<string, unknown>) };
-    for (const key of GEOMETRY_KEYS) if (typeof geom[key] === 'number') geom[key] = (geom[key] as number) / scale;
+    for (const key of GEOMETRY_KEYS) {
+      if (typeof geom[key] === 'number') {
+        geom[key] = (geom[key] as number) / scale;
+      }
+    }
     args.geom = geom;
   }
   return { ...event, args };
@@ -324,7 +402,9 @@ function route(event: EngineEvent): void {
 
 function payload(value: unknown): Payload {
   if (value === undefined) return {};
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('payload must be an object');
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('payload must be an object');
+  }
   const entries = Object.entries(value);
   if (entries.length > 20) throw new Error('payload has too many fields');
   for (const [, v] of entries) {
@@ -333,7 +413,9 @@ function payload(value: unknown): Payload {
       typeof v === 'boolean' ||
       (typeof v === 'number' && Number.isFinite(v)) ||
       (typeof v === 'string' && v.length <= MAX_TEXT);
-    if (!ok) throw new Error('payload values must be short strings, numbers or booleans');
+    if (!ok) {
+      throw new Error('payload values must be short strings, numbers or booleans');
+    }
   }
   return value as Payload;
 }
@@ -344,7 +426,9 @@ function fromApp(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
 
 function listen(): void {
   ipcMain.handle(CHANNELS.request, (event, type: unknown, body: unknown) => {
-    if (!fromApp(event) || !includes(ENGINE_REQUESTS, type)) throw new Error('not allowed');
+    if (!fromApp(event) || !includes(ENGINE_REQUESTS, type)) {
+      throw new Error('not allowed');
+    }
     return engine.request(type, payload(body));
   });
   ipcMain.on(CHANNELS.command, (event, type: unknown, body: unknown) => {
@@ -359,12 +443,17 @@ function listen(): void {
     if (!fromApp(event) || event.sender !== bar?.webContents) return;
     if (includes(BAR_MODES, mode) && typeof height === 'number' && Number.isFinite(height)) layoutBar(mode, height);
   });
-  ipcMain.on(CHANNELS.ui, (event, action: unknown) => {
-    if (!fromApp(event) || !includes(UI_ACTIONS, action)) return;
-    if (action === 'bar:show') showBar();
-    if (action === 'bar:hide') bar?.hide();
-    if (action === 'settings:open') openSettings();
-    if (action === 'settings:close') settings?.close();
+  registerBarUiActions(ipcMain, {
+    trusted: fromApp,
+    show: () => showBar(),
+    hide: () => {
+      barHiddenByUser = true;
+      bar?.hide();
+    },
+    hold: () => barAutoHide.hold(),
+    release: () => barAutoHide.release(),
+    openSettings,
+    closeSettings: () => settings?.close(),
   });
 }
 

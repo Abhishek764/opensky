@@ -416,6 +416,29 @@ def test_recorder_without_a_choice_uses_the_system_default(monkeypatch):
     rec.stop()
 
 
+def test_held_recorder_keeps_buffering_past_silence_and_twenty_seconds_until_release(monkeypatch):
+    import numpy as np
+
+    from opensky.voice import MAX_SECONDS, Recorder
+
+    _fake_sounddevice(monkeypatch)
+    rec = Recorder()
+    rec.start(on_done=None, continuous=False, on_pause=None)
+    started = rec._started
+    quiet = np.zeros((800, 1), dtype="int16")
+    speech = np.full((800, 1), 6000, dtype="int16")
+
+    rec._chunk(quiet, started + 1.0)
+    rec._chunk(quiet, started + MAX_SECONDS + 1.0)  # the normal one-shot limit has elapsed
+    assert rec.recording and rec._fired
+    rec._chunk(speech, started + MAX_SECONDS + 3.0)
+    assert rec.recording and len(rec._chunks) == 3  # audio after the limit is still in the held buffer
+
+    wav = rec.stop()  # release is the operation that ends this stream and returns the captured audio
+    assert not rec.recording
+    assert len(wav) > 44
+
+
 def test_recorder_never_opens_a_second_stream_over_the_first(monkeypatch):
     from opensky.voice import Recorder
 

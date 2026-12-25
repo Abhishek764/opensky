@@ -2,6 +2,7 @@ import './fonts';
 import './bar.css';
 import logo from '../logo.svg';
 import type { BarMode, EngineEvent } from '../shared/ipc';
+import { bindMicHold, MicPressGesture } from './mic-control';
 
 // OpenSky is driven by voice: the microphone is always on, and the bar shows what it heard,
 // what it is doing and what it found. There is nothing to type.
@@ -17,13 +18,28 @@ const context = $('.context');
 const feed = $('.feed');
 const confirmBox = $('.confirm');
 const confirmText = $('.confirm__text');
+const confirmHint = $('.confirm__hint');
 const answer = $('.answer');
 const answerText = $('.answer__text');
 const pillStatus = $('.pill__status');
 $<HTMLImageElement>('.ask__logo').src = logo;
 
 const mics = [...document.querySelectorAll<HTMLButtonElement>('.mic')]; // the bar's and the pill's
-const HINTS = { listening: 'Say “Sky” and what you want', muted: 'The microphone is off' };
+const HINTS = {
+  listening: 'Waiting for you to talk',
+  muted: 'The microphone is off',
+};
+
+const micGesture = new MicPressGesture(
+  (action, payload) => api.command(action, payload),
+  () => listening,
+);
+const ignoredMicClicks = new WeakSet<HTMLButtonElement>();
+
+function suppressGeneratedClick(mic: HTMLButtonElement): void {
+  ignoredMicClicks.add(mic);
+  setTimeout(() => ignoredMicClicks.delete(mic), 0);
+}
 
 let mode: BarMode = 'idle';
 let listening = false;
@@ -74,8 +90,8 @@ function clearRun(): void {
   answerText.textContent = '';
 }
 
-function decide(ok: boolean): void {
-  api.command('task.confirm', { ok });
+function decide(choice: 'allow' | 'deny' | 'always'): void {
+  api.command('task.confirm', { choice });
   setMode('working');
 }
 
@@ -95,6 +111,11 @@ const handlers: Record<string, (event: EngineEvent) => void> = {
   error: (event) => note('error', String(event.text ?? '')),
   confirm: (event) => {
     confirmText.textContent = String(event.text ?? '');
+    $<HTMLButtonElement>('[data-action="allow-always"]').disabled = event.allow_always !== true;
+    confirmHint.textContent =
+      event.allow_always === true
+        ? 'Allow always saves this exact action and arguments for the same control and window.'
+        : 'Say “yes” or “no”';
     setMode('confirm');
   },
   recording: (event) => setListening(Boolean(event.on)),
@@ -104,12 +125,15 @@ const handlers: Record<string, (event: EngineEvent) => void> = {
   },
   transcript: (event) => {
     const text = String(event.text ?? '');
-    if (mode === 'working' || mode === 'confirm') note('you', text && `“${text}”`); // a change, said mid-task
-    else heard.textContent = text;
+    if (mode === 'working' || mode === 'confirm') {
+      note('you', text && `“${text}”`); // a change, said mid-task
+    } else heard.textContent = text;
   },
   working: (event) => {
     if (event.on && mode !== 'working') startWorking();
-    if (!event.on && (mode === 'working' || mode === 'confirm')) setMode('done'); // also covers an engine restart
+    if (!event.on && (mode === 'working' || mode === 'confirm')) {
+      setMode('done'); // also covers an engine restart
+    }
   },
   finished: (event) => {
     const text = String(event.answer ?? '');
@@ -121,16 +145,30 @@ const handlers: Record<string, (event: EngineEvent) => void> = {
 
 api.onEvent((event) => handlers[event.type]?.(event));
 
+for (const mic of mics) {
+  bindMicHold(
+    mic,
+    micGesture,
+    (action) => api.ui(action),
+    () => suppressGeneratedClick(mic),
+  );
+}
+
 document.addEventListener('click', (event) => {
-  const action = (event.target as HTMLElement).closest<HTMLElement>('[data-action]')?.dataset.action;
-  if (action === 'settings') api.ui('settings:open');
-  if (action === 'mic') {
-    if (listening) api.command('voice.stop', { cancel: true }); // mute
-    else api.command('voice.start');
+  const target = event.target as HTMLElement;
+  const mic = target.closest<HTMLButtonElement>('.mic');
+  if (mic && ignoredMicClicks.has(mic)) {
+    ignoredMicClicks.delete(mic);
+    return;
   }
+  const action = target.closest<HTMLElement>('[data-action]')?.dataset.action;
+  if (action === 'settings') api.ui('settings:open');
+  if (action === 'hide') api.ui('bar:hide');
+  if (action === 'mic') micGesture.tap();
   if (action === 'stop') api.command('task.stop');
-  if (action === 'allow') decide(true);
-  if (action === 'deny') decide(false);
+  if (action === 'allow') decide('allow');
+  if (action === 'deny') decide('deny');
+  if (action === 'allow-always') decide('always');
   if (action === 'new-chat') {
     api.command('chat.new');
     clearRun();
@@ -141,7 +179,7 @@ document.addEventListener('click', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
-  if (mode === 'confirm') decide(false);
+  if (mode === 'confirm') decide('deny');
   else if (mode === 'idle' || mode === 'done') api.ui('bar:hide');
 });
 

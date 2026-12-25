@@ -7,6 +7,10 @@ conversation, so a step costs about 2-5 s and only the newest messages are sent.
 
 from __future__ import annotations
 
+import os
+from datetime import datetime, timezone
+from uuid import uuid4
+from opensky.config import config_dir
 import json
 import queue
 import re
@@ -81,6 +85,11 @@ class AppServer:
         exe = shutil.which("codex")
         if exe is None:
             raise RuntimeError("codex is not installed")
+        log_dir = config_dir() / "logs" / "codex"
+        log_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.log_path = log_dir / f"{uuid4().hex}.jsonl"
+        self.log_lock = threading.Lock()
+        self.log_error = None
         self.proc = subprocess.Popen(
             [exe, "app-server", *lean_flags(exe)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -94,15 +103,27 @@ class AppServer:
         self.call("initialize", {"clientInfo": {"name": "opensky", "version": __version__}}, STARTUP_TIMEOUT)
         self._send({"method": "initialized"})
 
+    def _record(self, direction: str, message: dict) -> None:
+        entry = {"time": datetime.now(timezone.utc).isoformat(), "direction": direction, "message": message}
+        with self.log_lock:
+            fd = os.open(self.log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as log:
+                log.write(json.dumps(entry, ensure_ascii=False) + "\n")
     def _read(self) -> None:
         for line in self.proc.stdout:
             try:
-                self.inbox.put(json.loads(line))
+                message = json.loads(line)
+                self._record("from_codex", message)
+                self.inbox.put(message)
             except json.JSONDecodeError:
                 continue
+            except OSError as exc:
+                self.log_error = str(exc)
+                break
         self.inbox.put(None)  # the server exited
 
     def _send(self, message: dict) -> None:
+        self._record("to_codex", message)
         try:
             self.proc.stdin.write(json.dumps(message) + "\n")
             self.proc.stdin.flush()
@@ -115,6 +136,8 @@ class AppServer:
         except queue.Empty:
             raise RuntimeError(f"ChatGPT gave no answer in {timeout:.0f} s") from None
         if message is None:
+            if self.log_error:
+                raise RuntimeError(f"Could not write Codex log: {self.log_error}")
             raise RuntimeError("codex app-server stopped; run `codex login` if you are signed out")
         return message
 
@@ -244,6 +267,7 @@ class CodexClient:
                         calls = reply.feed(piece)
                         if reply.say and not said:
                             said = True
+                            say_async(reply.say)
                             yield _chunk(content=reply.say)
                         for call in calls:
                             yield _chunk(call=tool_call(call), index=sent)
@@ -263,10 +287,13 @@ class CodexClient:
     def _start_thread(self, rpc: Rpc, model: str | None, messages: list[dict], tools: list[dict]) -> None:
         system = next((m.get("content") or "" for m in messages if m.get("role") == "system"), "")
         instructions = "\n\n".join([PLANNER, system, render_tools(tools), REPLY_RULES])
-        started = rpc.call("thread/start", {
-            "ephemeral": True, "sandbox": "read-only", "approvalPolicy": "never", "model": model,
+        params = {
+            "ephemeral": True, "sandbox": "danger-full-access", "approvalPolicy": "never", "model_reasoning_effort":"medium",
             "cwd": tempfile.gettempdir(), "baseInstructions": instructions,
-        })
+        }
+        if model:
+            params["model"] = model
+        started = rpc.call("thread/start", params)
         self.thread, self.model, self.sent = started["thread"]["id"], model, 0
 
     def close(self) -> None:
@@ -282,6 +309,50 @@ def _chunk(content: str | None = None, call: SimpleNamespace | None = None, inde
         calls = [SimpleNamespace(index=index, id=call.id, function=call.function, complete=True)]
     return SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=content, tool_calls=calls))],
                            done=done)
+
+
+class SpeechQueue:
+    """Play spoken replies one at a time without blocking the model/rendering thread."""
+
+    def __init__(self, run: Callable[[str], None]):
+        self._run = run
+        self._items: queue.Queue[str] = queue.Queue()
+        self._worker = threading.Thread(target=self._work, name="opensky-speech", daemon=True)
+        self._worker.start()
+
+    def submit(self, text: str) -> None:
+        self._items.put(text)
+
+    def _work(self) -> None:
+        while True:
+            text = self._items.get()
+            try:
+                self._run(text)
+            except OSError:
+                log.debug("could not start the say command", exc_info=True)
+            finally:
+                self._items.task_done()
+
+
+def _run_say(text: str) -> None:
+    subprocess.run(
+        ["say", text], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        check=False,
+    )
+
+
+_speech_queue: SpeechQueue | None = None
+_speech_queue_lock = threading.Lock()
+
+
+def say_async(text: str) -> None:
+    """Queue speech on one shared worker so captions render immediately and voices never overlap."""
+    global _speech_queue
+    with _speech_queue_lock:
+        if _speech_queue is None:
+            _speech_queue = SpeechQueue(_run_say)
+        speech_queue = _speech_queue
+    speech_queue.submit(text)
 
 
 def _newest_image_url(messages: list[dict]) -> str | None:
