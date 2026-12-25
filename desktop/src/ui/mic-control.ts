@@ -1,5 +1,27 @@
 type VoiceAction = 'voice.start' | 'voice.stop' | 'voice.hold.start' | 'voice.hold.stop';
 type Command = (action: VoiceAction, payload?: { cancel: boolean }) => void;
+export type BarHoldAction = 'bar:hold' | 'bar:release';
+export type BarHoldUi = (action: BarHoldAction) => void;
+
+interface PointerEventLike {
+  button: number;
+  pointerId: number;
+  preventDefault(): void;
+}
+
+interface KeyEventLike {
+  key: string;
+  repeat: boolean;
+  preventDefault(): void;
+}
+
+export interface MicHoldButton {
+  addEventListener(type: 'pointerdown', listener: (event: PointerEventLike) => void): void;
+  addEventListener(type: 'pointerup' | 'pointercancel', listener: (event: PointerEventLike) => void): void;
+  addEventListener(type: 'keydown' | 'keyup', listener: (event: KeyEventLike) => void): void;
+  addEventListener(type: 'blur', listener: () => void): void;
+  setPointerCapture(pointerId: number): void;
+}
 
 export const HOLD_THRESHOLD_MS = 250;
 
@@ -48,4 +70,49 @@ export class MicPressGesture {
     if (this.listening()) this.command('voice.stop', { cancel: true });
     else this.command('voice.start');
   }
+}
+
+/** Bind push-to-talk to the same pointer or key that started it. */
+export function bindMicHold(button: MicHoldButton, gesture: MicPressGesture, ui: BarHoldUi, suppressClick: () => void): void {
+  let active: { kind: 'pointer'; id: number } | { kind: 'keyboard'; key: string } | null = null;
+
+  const finish = (cancel: boolean): void => {
+    if (active === null) return;
+    active = null;
+    if (cancel) gesture.cancel();
+    else {
+      gesture.release();
+      suppressClick();
+    }
+    ui('bar:release');
+  };
+
+  button.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || active !== null) return;
+    event.preventDefault();
+    active = { kind: 'pointer', id: event.pointerId };
+    button.setPointerCapture(event.pointerId);
+    ui('bar:hold');
+    gesture.press();
+  });
+  button.addEventListener('pointerup', (event) => {
+    if (active?.kind === 'pointer' && active.id === event.pointerId) finish(false);
+  });
+  button.addEventListener('pointercancel', (event) => {
+    if (active?.kind === 'pointer' && active.id === event.pointerId) finish(true);
+  });
+  button.addEventListener('keydown', (event) => {
+    if ((event.key !== ' ' && event.key !== 'Enter') || event.repeat || active !== null) return;
+    event.preventDefault();
+    active = { kind: 'keyboard', key: event.key };
+    ui('bar:hold');
+    gesture.press();
+  });
+  button.addEventListener('keyup', (event) => {
+    if (active?.kind === 'keyboard' && active.key === event.key) {
+      event.preventDefault();
+      finish(false);
+    }
+  });
+  button.addEventListener('blur', () => finish(true));
 }

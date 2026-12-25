@@ -2,7 +2,7 @@ import './fonts';
 import './bar.css';
 import logo from '../logo.svg';
 import type { BarMode, EngineEvent } from '../shared/ipc';
-import { MicPressGesture } from './mic-control';
+import { bindMicHold, MicPressGesture } from './mic-control';
 
 // OpenSky is driven by voice: the microphone is always on, and the bar shows what it heard,
 // what it is doing and what it found. There is nothing to type.
@@ -140,40 +140,12 @@ const handlers: Record<string, (event: EngineEvent) => void> = {
 api.onEvent((event) => handlers[event.type]?.(event));
 
 for (const mic of mics) {
-  mic.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    mic.setPointerCapture(event.pointerId);
-    api.ui('bar:hold');
-    micGesture.press();
-  });
-  mic.addEventListener('pointerup', () => {
-    micGesture.release();
-    api.ui('bar:release');
-    suppressGeneratedClick(mic);
-  });
-  mic.addEventListener('pointercancel', () => {
-    micGesture.cancel();
-    api.ui('bar:release');
-  });
-  mic.addEventListener('keydown', (event) => {
-    if ((event.key !== ' ' && event.key !== 'Enter') || event.repeat) return;
-    event.preventDefault();
-    api.ui('bar:hold');
-    micGesture.press();
-  });
-  mic.addEventListener('keyup', (event) => {
-    if (event.key === ' ' || event.key === 'Enter') {
-      event.preventDefault();
-      micGesture.release();
-      api.ui('bar:release');
-      suppressGeneratedClick(mic);
-    }
-  });
-  mic.addEventListener('blur', () => {
-    micGesture.cancel();
-    api.ui('bar:release');
-  });
+  bindMicHold(
+    mic,
+    micGesture,
+    (action) => api.ui(action),
+    () => suppressGeneratedClick(mic),
+  );
 }
 
 document.addEventListener('click', (event) => {
