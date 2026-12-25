@@ -58,7 +58,10 @@ const BAR = [
   {
     name: 'bar-ask',
     selector: '.card',
-    events: [{ type: 'recording', on: true }, { type: 'transcript', text: 'Where do I paste my API key?' }],
+    events: [
+      { type: 'recording', on: true },
+      { type: 'transcript', text: 'Where do I paste my API key?' },
+    ],
   },
   {
     name: 'bar-running',
@@ -190,10 +193,13 @@ async function main() {
   console.log(`captures.json written to ${out}`);
 }
 
-app.whenReady().then(main).then(
-  () => app.exit(0),
-  (error) => {
-    console.error(error);
-    app.exit(1);
-  },
-);
+app
+  .whenReady()
+  .then(main)
+  .then(
+    () => app.exit(0),
+    (error) => {
+      console.error(error);
+      app.exit(1);
+    },
+  );

@@ -1,4 +1,4 @@
-import type { BarMode } from "./shared/ipc";
+import type { BarMode } from './shared/ipc';
 
 type Timer = ReturnType<typeof setTimeout>;
 type Schedule = (callback: () => void, delay: number) => Timer;
@@ -8,19 +8,14 @@ type Cancel = (timer: Timer) => void;
 export class BarAutoHide {
   private timer: Timer | undefined;
   private held = false;
-  private mode: BarMode = "idle";
+  private mode: BarMode = 'idle';
   private generation = 0;
   private readonly delay: number;
   private readonly hide: () => void;
   private readonly schedule: Schedule;
   private readonly cancel: Cancel;
 
-  constructor(
-    delay: number,
-    hide: () => void,
-    schedule: Schedule = setTimeout,
-    cancel: Cancel = clearTimeout,
-  ) {
+  constructor(delay: number, hide: () => void, schedule: Schedule = setTimeout, cancel: Cancel = clearTimeout) {
     this.delay = delay;
     this.hide = hide;
     this.schedule = schedule;
@@ -49,12 +44,12 @@ export class BarAutoHide {
   }
 
   private scheduleForMode(): void {
-    if (this.held || (this.mode !== "idle" && this.mode !== "done")) return;
+    if (this.held || (this.mode !== 'idle' && this.mode !== 'done')) return;
     const generation = this.generation;
     this.timer = this.schedule(() => {
       if (generation !== this.generation) return;
       this.timer = undefined;
-      if (!this.held && (this.mode === "idle" || this.mode === "done")) this.hide();
+      if (!this.held && (this.mode === 'idle' || this.mode === 'done')) this.hide();
     }, this.delay);
   }
 

@@ -1,7 +1,7 @@
-import assert from "node:assert/strict";
-import { test } from "node:test";
-import { BarAutoHide } from "./bar-auto-hide.ts";
-import type { BarMode } from "./shared/ipc";
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { BarAutoHide } from './bar-auto-hide.ts';
+import type { BarMode } from './shared/ipc';
 
 function clock() {
   let next = 0;
@@ -27,16 +27,18 @@ function clock() {
     fireCancelled() {
       for (const callback of all.values()) callback();
     },
-    get pending() { return callbacks.size; },
+    get pending() {
+      return callbacks.size;
+    },
     delays,
   };
 }
 
-test("a microphone hold suspends auto-hide and release starts a fresh linger", () => {
+test('a microphone hold suspends auto-hide and release starts a fresh linger', () => {
   const timers = clock();
   let hidden = 0;
   const hide = new BarAutoHide(12_000, () => hidden++, timers.schedule, timers.cancel);
-  hide.update("idle");
+  hide.update('idle');
   assert.equal(timers.pending, 1);
 
   hide.hold();
@@ -51,10 +53,10 @@ test("a microphone hold suspends auto-hide and release starts a fresh linger", (
   assert.equal(hidden, 1);
 });
 
-test("release only schedules auto-hide for idle or done modes", () => {
+test('release only schedules auto-hide for idle or done modes', () => {
   const timers = clock();
-  const hide = new BarAutoHide(12_000, () => assert.fail("working bar should not hide"), timers.schedule, timers.cancel);
-  hide.update("working" satisfies BarMode);
+  const hide = new BarAutoHide(12_000, () => assert.fail('working bar should not hide'), timers.schedule, timers.cancel);
+  hide.update('working' satisfies BarMode);
   hide.hold();
   hide.release();
   assert.equal(timers.pending, 0);

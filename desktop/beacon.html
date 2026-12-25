@@ -29,10 +29,15 @@
         height: 22px;
         border-radius: 50%;
         background: color-mix(in oklch, var(--tone) 80%, transparent);
-        box-shadow: 0 0 0 2px var(--halo), 0 2px 8px oklch(20% 0.04 250 / 0.35);
+        box-shadow:
+          0 0 0 2px var(--halo),
+          0 2px 8px oklch(20% 0.04 250 / 0.35);
         opacity: 0.85;
         cursor: pointer;
-        transition: transform 80ms linear, opacity 160ms ease-out, background-color 160ms ease-out;
+        transition:
+          transform 80ms linear,
+          opacity 160ms ease-out,
+          background-color 160ms ease-out;
         transform: scale(calc(1 + var(--level) * 3));
       }
       .beacon:hover {

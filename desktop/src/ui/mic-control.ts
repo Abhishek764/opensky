@@ -1,4 +1,4 @@
-type VoiceAction = "voice.start" | "voice.stop" | "voice.hold.start" | "voice.hold.stop";
+type VoiceAction = 'voice.start' | 'voice.stop' | 'voice.hold.start' | 'voice.hold.stop';
 type Command = (action: VoiceAction, payload?: { cancel: boolean }) => void;
 
 export const HOLD_THRESHOLD_MS = 250;
@@ -11,11 +11,7 @@ export class MicPressGesture {
   private readonly listening: () => boolean;
   private readonly now: () => number;
 
-  constructor(
-    command: Command,
-    listening: () => boolean,
-    now: () => number = () => performance.now(),
-  ) {
+  constructor(command: Command, listening: () => boolean, now: () => number = () => performance.now()) {
     this.command = command;
     this.listening = listening;
     this.now = now;
@@ -25,18 +21,19 @@ export class MicPressGesture {
     if (this.pressedAt !== null) return;
     this.wasListening = this.listening();
     this.pressedAt = this.now();
-    this.command("voice.hold.start");
+    this.command('voice.hold.start');
   }
 
   release(): boolean {
     if (this.pressedAt === null) return false;
     const held = this.now() - this.pressedAt >= HOLD_THRESHOLD_MS;
     this.pressedAt = null;
-    if (held) this.command("voice.hold.stop"); // submit the complete held recording
+    if (held)
+      this.command('voice.hold.stop'); // submit the complete held recording
     else {
-      this.command("voice.hold.stop", { cancel: true });
-      if (this.wasListening) this.command("voice.stop", { cancel: true });
-      else this.command("voice.start");
+      this.command('voice.hold.stop', { cancel: true });
+      if (this.wasListening) this.command('voice.stop', { cancel: true });
+      else this.command('voice.start');
     }
     return held;
   }
@@ -44,11 +41,11 @@ export class MicPressGesture {
   cancel(): void {
     if (this.pressedAt === null) return;
     this.pressedAt = null;
-    this.command("voice.hold.stop", { cancel: true });
+    this.command('voice.hold.stop', { cancel: true });
   }
 
   tap(): void {
-    if (this.listening()) this.command("voice.stop", { cancel: true });
-    else this.command("voice.start");
+    if (this.listening()) this.command('voice.stop', { cancel: true });
+    else this.command('voice.start');
   }
 }

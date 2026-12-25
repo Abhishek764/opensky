@@ -4,6 +4,8 @@ import pytest
 
 from conftest import FakeExecutor, make_shot
 from opensky.agent import Agent
+from opensky.config import Config
+from opensky.engine import Engine
 import queue
 import threading
 
@@ -100,6 +102,30 @@ def test_codex_default_model_is_used_when_settings_model_is_empty():
     )
 
     assert "model" not in server.threads[0]
+
+
+def test_model_saved_through_engine_settings_reaches_codex_thread_start(monkeypatch):
+    from opensky import engine as engine_module
+
+    monkeypatch.setattr(engine_module, "is_ready", lambda _cfg: False)
+    engine = Engine(Config(provider="chatgpt"), lambda _event: None, lambda _engine: None, save=lambda _cfg: None)
+    engine.running = True  # leave client startup to this test instead of background prewarm
+    engine.handle_line(json.dumps({
+        "type": "settings.save",
+        "provider": "chatgpt",
+        "model": "gpt-selected-in-settings",
+    }))
+    model = engine.cfg.resolve()[1]
+
+    server = FakeServer([json.dumps({"say": "Ready.", "calls": []})])
+    client = CodexClient(connect=lambda: server)
+    client.chat.completions.create(
+        model=model,
+        messages=[{"role": "system", "content": "instructions"}, {"role": "user", "content": "hello"}],
+    )
+
+    assert model == "gpt-selected-in-settings"
+    assert server.threads[0]["model"] == model
 
 
 def test_a_failed_turn_is_reported_and_the_next_step_starts_clean():
