@@ -10,6 +10,37 @@ from pathlib import Path
 
 MAX_PAGE_CHARS = 20_000
 MAX_CONTEXT_CHARS = 32_000
+MAX_FACT_CHARS = 600
+MAX_FACTS_PER_REVIEW = 8
+
+FACT_PAGES = {
+    "user": "user.md",
+    "preference": "preferences.md",
+    "project": "projects.md",
+    "tool": "tools.md",
+    "other": "other.md",
+}
+
+_SECRET_PATTERNS = (
+    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----", re.IGNORECASE),
+    re.compile(r"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})\b"),
+    re.compile(r"\b(?:password|passphrase|api[ _-]?key|access[ _-]?token|refresh[ _-]?token|client[ _-]?secret|private[ _-]?key)\b\s*(?:is|=|:)\s*\S+", re.IGNORECASE),
+    re.compile(r"\bBearer\s+[A-Za-z0-9._~+/-]{20,}", re.IGNORECASE),
+)
+_SENSITIVE_PATTERNS = (
+    re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE),
+    re.compile(r"\b(?:\+?\d{1,3}[ .-]?)?(?:\(\d{2,4}\)[ .-]?)?\d{3}[ .-]?\d{4}\b"),
+    re.compile(r"\b(?:home|street|mailing|residential) address\b", re.IGNORECASE),
+    re.compile(r"\b(?:diagnos(?:is|ed)|medication|medical history|health condition|social security number|ssn|credit card number|bank account number|religious belief|political affiliation|sexual orientation|immigration status)\b", re.IGNORECASE),
+)
+_TRANSIENT_PATTERNS = (
+    re.compile(r"\b(?:this task|this session|right now|today|tomorrow|temporary|one[- ]time|pending|in progress|currently|current tab|current page|current screen)\b", re.IGNORECASE),
+)
+_STOP_WORDS = {
+    "about", "after", "again", "also", "and", "are", "because", "before", "does", "from", "have", "into",
+    "just", "more", "need", "open", "please", "that", "the", "their", "them", "then", "there", "this",
+    "through", "with", "would", "your", "you",
+}
 
 INDEX = """# OpenSky knowledge
 
@@ -81,12 +112,18 @@ class KnowledgeBase:
         path = self._path(name)
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"knowledge file {name!r} does not exist as a regular file")
-        return path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
+        try:
+            self._check_safe_text(text)
+        except ValueError:
+            raise ValueError(f"knowledge file {name!r} contains content that is not safe to share") from None
+        return text
 
     def write(self, name: str, text: str) -> str:
         self.ensure()
         if not isinstance(text, str) or len(text) > MAX_PAGE_CHARS:
             raise ValueError(f"knowledge content must be text no longer than {MAX_PAGE_CHARS} characters")
+        self._check_safe_text(text)
         path = self._path(name)
         if path.is_symlink() or (path.exists() and not path.is_file()):
             raise ValueError(f"knowledge path {name!r} is not a regular file")
@@ -94,8 +131,14 @@ class KnowledgeBase:
             backup = path.with_name(path.name + ".bak")
             if backup.is_symlink():
                 raise ValueError(f"backup path for {name!r} is unsafe")
-            shutil.copyfile(path, backup)
-            backup.chmod(0o600)
+            previous = path.read_text(encoding="utf-8")
+            try:
+                self._check_safe_text(previous)
+            except ValueError:
+                pass  # do not preserve an unsafe previous page in a backup
+            else:
+                shutil.copyfile(path, backup)
+                backup.chmod(0o600)
         fd, temp_name = tempfile.mkstemp(prefix=".knowledge-", dir=self.root)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -106,25 +149,79 @@ class KnowledgeBase:
                 os.unlink(temp_name)
         return f"Updated {name}. Previous content is kept in {name}.bak when it existed."
 
-    def context(self) -> str:
+    def context(self, query: str | None = None) -> str:
         self.ensure()
         index = self.read("index.md")
         linked = re.findall(r"\[[^\]]+\]\(([^)]+\.md)\)", index)
         sections = ["[Persistent knowledge base; index.md]", index]
-        seen = {"index.md"}
-        for name in linked:
-            if name in seen:
+        query_terms = self._terms(query or "")
+        ranked: list[tuple[int, int, str, str]] = []
+        for order, name in enumerate(linked):
+            if name == "index.md":
                 continue
-            seen.add(name)
             try:
                 text = self.read(name)
             except (OSError, ValueError):
                 continue
+            terms = self._terms(name.replace(".md", " ") + " " + text)
+            score = sum(1 for term in query_terms if any(self._related(term, candidate) for candidate in terms))
+            if query is None or name == "preferences.md" or score:
+                ranked.append((score, order, name, text))
+        if query is not None:
+            ranked.sort(key=lambda item: (-item[0], item[1]))
+        seen = {"index.md"}
+        for _score, _order, name, text in ranked:
+            if name in seen:
+                continue
+            seen.add(name)
             sections.extend([f"\n[{name}]", text])
+        if query is not None:
+            sections.insert(0, "[Relevant persistent knowledge; check whether each fact still applies before acting]")
         rendered = "\n".join(sections)
         if len(rendered) > MAX_CONTEXT_CHARS:
             rendered = rendered[:MAX_CONTEXT_CHARS] + "\n[knowledge context truncated]"
         return rendered
+
+    def remember(self, category: str, fact: str, source: str, evidence: str) -> str:
+        """Append one durable fact only when the model identifies a concrete confirmation source."""
+        if not isinstance(category, str) or category not in FACT_PAGES:
+            raise ValueError("choose a supported knowledge category")
+        if not isinstance(source, str) or source not in {"user_stated", "tool_verified"}:
+            raise ValueError("knowledge source must be user_stated or tool_verified")
+        if not isinstance(fact, str) or not fact.strip() or len(fact) > MAX_FACT_CHARS or "\n" in fact:
+            raise ValueError(f"a knowledge fact must be one line of at most {MAX_FACT_CHARS} characters")
+        if not isinstance(evidence, str) or not evidence.strip() or len(evidence) > MAX_FACT_CHARS:
+            raise ValueError("a short confirmation source is required")
+        fact = " ".join(fact.split())
+        self._check_safe_text(fact + "\n" + evidence)
+
+        name = FACT_PAGES[category]
+        current = self.read(name)
+        normalized = fact.casefold()
+        for line in current.splitlines():
+            stored = line.strip().removeprefix("- ").split(" [source:", 1)[0].strip()
+            if stored.casefold() == normalized:
+                return f"Knowledge already contains this fact in {name}; no duplicate was added."
+        source_label = "user-stated" if source == "user_stated" else "verified by tool output"
+        self.write(name, current.rstrip() + f"\n- {fact} [source: {source_label}]\n")
+        return f"Saved a confirmed, reusable fact to {name}."
+
+    @staticmethod
+    def _check_safe_text(text: str) -> None:
+        if any(pattern.search(text) for pattern in _SECRET_PATTERNS):
+            raise ValueError("knowledge was not saved because it may contain a secret or credential")
+        if any(pattern.search(text) for pattern in _SENSITIVE_PATTERNS):
+            raise ValueError("knowledge was not saved because it may contain sensitive personal information")
+        if any(pattern.search(text) for pattern in _TRANSIENT_PATTERNS):
+            raise ValueError("knowledge was not saved because it looks like temporary task state")
+
+    @staticmethod
+    def _terms(text: str) -> set[str]:
+        return {term for term in re.findall(r"[a-z0-9]+", text.casefold()) if len(term) > 2 and term not in _STOP_WORDS}
+
+    @staticmethod
+    def _related(left: str, right: str) -> bool:
+        return left == right or (min(len(left), len(right)) >= 4 and (left.startswith(right) or right.startswith(left)))
 
     def terminal_command(self, parts: list[str]) -> str:
         """Small internal terminal command family for safe, direct knowledge maintenance."""

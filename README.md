@@ -205,9 +205,20 @@ different arguments.
 
 OpenSky keeps durable, confirmed learnings in `~/.opensky/knowledge/`. Its
 compact `index.md` links to Markdown pages for user preferences, projects,
-tools, and other useful facts. The model receives this knowledge at the start
-of each task and after it is updated. It should not contain credentials,
-secrets, transient task state, or highly sensitive personal details.
+tools, and other useful facts. At task start, OpenSky includes the index,
+general preferences, and notes relevant to the request; it refreshes that
+context when a note changes or the user redirects the task. The model is told
+to consult the notes, check that they still apply, and prefer the user's
+current request.
+
+Before accepting a finished reply, OpenSky asks the model to review the task
+for durable learnings. It can save a small fact only with a matching quote from
+the user's message or a successful tool result, and must submit an empty review
+when there is nothing suitable. Notes are deduplicated and labeled by source.
+The knowledge tools reject likely credentials, contact or sensitive personal
+details, and common signs of temporary task state. Do not store credentials,
+secrets, transient state, or sensitive personal information. Notes remain
+private Markdown files with restrictive permissions and backups on updates.
 
 "Open Chrome," "Open Safari," and similar commands skip the model when OpenSky
 finds the named app in the Windows Start menu or registry, or in a standard

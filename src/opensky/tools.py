@@ -138,7 +138,7 @@ SCHEMAS: list[dict] = [
     _fn("say", "Show a short caption on screen for the user.", {"text": {"type": "string"}}, ["text"]),
     _fn(
         "terminal",
-        "Run an argv command without a shell in the current task directory. Read-only inspection and reversible workspace changes (mkdir, touch, no-clobber cp/mv, git add, git restore --staged) run directly. Use the internal opensky-knowledge list/read/write commands for the private ~/.opensky/knowledge Markdown base. Overwrites, deletions, code execution, and uncertain commands require user approval. Set sensitive=true when unsure. Use cwd only inside the task directory.",
+        "Run an argv command without a shell in the current task directory. Read-only inspection and reversible workspace changes (mkdir, touch, no-clobber cp/mv, git add, git restore --staged) run directly. Use internal opensky-knowledge list/read/write only to inspect or organize the private ~/.opensky/knowledge Markdown base; use review_knowledge to add durable facts with a verified source. Knowledge writes reject likely secrets, sensitive personal details, and transient state. Overwrites, deletions, code execution, and uncertain commands require user approval. Set sensitive=true when unsure. Use cwd only inside the task directory.",
         {
             "command": {"type": "array", "items": {"type": "string", "maxLength": 20000}, "minItems": 1, "maxItems": 64},
             "cwd": {"type": "string", "description": "working directory inside the current task directory"},

@@ -8,7 +8,7 @@ from conftest import FakeClient, FakeTime, make_shot, reply, tool_call
 from opensky.agent import Agent
 from opensky.knowledge import KnowledgeBase
 from opensky.permissions import PermissionAllowList
-from opensky.tools import ToolBox
+from opensky.tools import ToolBox, ToolResult
 
 
 def _images(request) -> int:
@@ -150,11 +150,11 @@ def test_recoverable_terminal_change_runs_without_approval(executor, monkeypatch
 
 def test_model_gets_knowledge_on_task_start_and_after_terminal_updates(executor, tmp_path):
     knowledge = KnowledgeBase(tmp_path / "knowledge")
-    updated = "# Projects\n\nThe user is currently organizing Atlas.\n"
+    updated = "# Projects\n\nThe Atlas desktop project uses Electron.\n"
     command = ["opensky-knowledge", "write", "projects.md", updated]
     client = FakeClient([
         reply(calls=[tool_call("k", "terminal", json.dumps({"command": command}))]),
-        reply("I have the updated project context."),
+        reply("I have the updated project context.", calls=[tool_call("review", "review_knowledge", '{"facts":[]}')], done=True),
     ])
     agent, _ = make_agent(client, executor, knowledge=knowledge)
     agent.toolbox.knowledge = knowledge
@@ -163,7 +163,101 @@ def test_model_gets_knowledge_on_task_start_and_after_terminal_updates(executor,
     first = _texts(client.requests[0]["messages"][1])
     second = _texts(client.requests[1]["messages"][-1])
     assert "[Persistent knowledge for this task]" in first
-    assert "The user is currently organizing Atlas." in second
+    assert "The Atlas desktop project uses Electron." in second
+    assert "review_knowledge" in {tool["function"]["name"] for tool in client.requests[0]["tools"]}
+
+
+def test_user_redirection_refreshes_relevant_knowledge(executor, tmp_path):
+    knowledge = KnowledgeBase(tmp_path / "knowledge")
+    knowledge.write("projects.md", "# Projects\n\nThe Atlas desktop app uses Electron.\n")
+    knowledge.write("tools.md", "# Tools\n\nThe Calendar integration uses CalDAV.\n")
+    client = FakeClient([
+        reply(calls=[tool_call("click", "click", '{"x":1,"y":1}')]),
+        reply("I checked Calendar.", calls=[tool_call("review", "review_knowledge", '{"facts":[]}')], done=True),
+    ])
+    agent, _ = make_agent(client, executor, knowledge=knowledge)
+    real_click = executor.click
+
+    def click_and_redirect(*args):
+        real_click(*args)
+        agent.steer("Actually, inspect the Calendar integration.")
+
+    executor.click = click_and_redirect
+    assert agent.run("Inspect the Atlas desktop project.") == "I checked Calendar."
+
+    first = _texts(client.requests[0]["messages"][1])
+    second = "\n".join(_texts(message) for message in client.requests[1]["messages"])
+    assert "The Atlas desktop app uses Electron." in first
+    assert "The Calendar integration uses CalDAV." not in first
+    assert "The Calendar integration uses CalDAV." in second
+
+
+def test_completion_gate_requires_a_knowledge_review_and_saves_confirmed_learning(executor, tmp_path):
+    knowledge = KnowledgeBase(tmp_path / "knowledge")
+    client = FakeClient([
+        reply("Done."),  # OpenSky returns control for the required review
+        reply("Done.", calls=[tool_call("review", "review_knowledge", json.dumps({"facts": [{
+            "category": "preference",
+            "fact": "Prefers concise task updates.",
+            "source": "user_stated",
+            "evidence": "The user asks for a short progress update.",
+        }]}))], done=True),
+    ])
+    agent, _ = make_agent(client, executor, knowledge=knowledge)
+
+    assert agent.run("The user asks for a short progress update.") == "Done."
+    assert len(client.requests) == 2
+    assert "Before ending this task, review" in client.requests[1]["messages"][-1]["content"]
+    assert "Prefers concise task updates." in knowledge.read("preferences.md")
+
+
+def test_knowledge_review_rejects_unverifiable_claims(executor, tmp_path):
+    knowledge = KnowledgeBase(tmp_path / "knowledge")
+    client = FakeClient([
+        reply("Done."),
+        reply("Done.", calls=[tool_call("review", "review_knowledge", json.dumps({"facts": [{
+            "category": "user",
+            "fact": "The user prefers dark mode.",
+            "source": "user_stated",
+            "evidence": "The user confirmed that dark mode is preferred.",
+        }]}))], done=True),
+    ])
+    agent, _ = make_agent(client, executor, knowledge=knowledge)
+
+    assert agent.run("Finish this task.") == "Done."
+    assert "The user prefers dark mode." not in knowledge.read("user.md")
+    review_result = next(message["content"] for message in agent.messages if message.get("role") == "tool")
+    assert "confirmation quote was not found" in review_result
+
+
+def test_model_can_remember_a_tool_verified_fact_with_matching_output(executor, tmp_path):
+    knowledge = KnowledgeBase(tmp_path / "knowledge")
+    tool_output = "Exit code: 0\nstdout:\nAtlas uses Electron."
+    client = FakeClient([reply("Verified.", calls=[
+        tool_call("inspect", "terminal", '{"command":["pwd"]}'),
+        tool_call("review", "review_knowledge", json.dumps({"facts": [{
+            "category": "project",
+            "fact": "The Atlas desktop app uses Electron.",
+            "source": "tool_verified",
+            "evidence": "Atlas uses Electron.",
+        }]})),
+    ], done=True)])
+    agent, _ = make_agent(client, executor, knowledge=knowledge)
+    agent.toolbox.call = lambda _name, _args: ToolResult(tool_output)
+
+    assert agent.run("Check the Atlas project.") == "Verified."
+    assert "The Atlas desktop app uses Electron." in knowledge.read("projects.md")
+
+
+def test_knowledge_review_gate_retries_are_bounded(executor, tmp_path):
+    knowledge = KnowledgeBase(tmp_path / "knowledge")
+    client = FakeClient([reply("Done."), reply("Still done."), reply("Still done.")])
+    agent, _ = make_agent(client, executor, knowledge=knowledge)
+
+    answer = agent.run("Finish this task.")
+
+    assert "couldn't complete the knowledge review" in answer
+    assert len(client.requests) == 3
 
 
 def test_allow_always_persists_exact_scope_and_model_sees_updated_permissions(executor, tmp_path):
