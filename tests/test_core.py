@@ -129,6 +129,17 @@ def test_resolve_uses_env(monkeypatch):
     assert base.startswith("https://api.openai.com") and model and key == "sk-env"
 
 
+def test_greenpt_uses_its_own_key_and_vision_model(monkeypatch):
+    monkeypatch.delenv("OPENSKY_API_KEY", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "other-provider")
+    monkeypatch.setenv("GREENPT_API_KEY", "test-key")
+    assert Config(provider="greenpt").resolve() == (
+        "https://api.greenpt.ai/v1",
+        "mistral-small-3.2-24b-instruct-2506",
+        "test-key",
+    )
+
+
 def test_resolve_requires_model_when_preset_has_none(monkeypatch):
     monkeypatch.setitem(PRESETS, "bare", ("http://localhost:9999/v1", "", None))
     with pytest.raises(ValueError):
