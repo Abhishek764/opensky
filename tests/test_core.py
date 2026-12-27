@@ -135,9 +135,10 @@ def test_greenpt_uses_its_own_key_and_vision_model(monkeypatch):
     monkeypatch.setenv("GREENPT_API_KEY", "test-key")
     assert Config(provider="greenpt").resolve() == (
         "https://api.greenpt.ai/v1",
-        "mistral-small-3.2-24b-instruct-2506",
+        "deepseek-v4.1-flash-1214",
         "test-key",
     )
+    assert Config(provider="greenpt", model="glm-5.4").resolve()[1] == "glm-5.4"
 
 
 def test_resolve_requires_model_when_preset_has_none(monkeypatch):
