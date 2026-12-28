@@ -203,6 +203,7 @@ API, so any model with **vision and tool calling** works.
 | Anthropic | `anthropic` | `ANTHROPIC_API_KEY` | default `claude-sonnet-5-5` |
 | Google Gemini | `gemini` | `GEMINI_API_KEY` | default `gemini-2.5-flash` |
 | xAI Grok | `xai` | `XAI_API_KEY` | default `grok-4` |
+| GreenPT | `greenpt` | `GREENPT_API_KEY` | default `deepseek-v4.1-flash-1214`, or `--model glm-5.4` with API credits ([vision and tools](https://docs.greenpt.ai/model-limits)) |
 | Groq | `groq` | `GROQ_API_KEY` | fast Llama 4 vision models |
 | Mistral | `mistral` | `MISTRAL_API_KEY` | default `mistral-medium-latest` |
 | Together AI | `together` | `TOGETHER_API_KEY` | open-weight vision models |
