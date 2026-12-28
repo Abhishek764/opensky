@@ -83,7 +83,31 @@ cd desktop; npm run make                                              # out\make
 
 ## Quick start (from source)
 
-You need Python 3.10 or newer.
+You need Python 3.10 or newer and Node.js 22.18 or newer. From the cloned
+repository, run the setup script for your platform:
+
+```sh
+# macOS or Linux (bash, zsh, or fish)
+./setup.sh
+```
+
+```powershell
+# Windows PowerShell
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
+
+Setup creates a `.venv` and `bin/` in that checkout, installs the Python and
+desktop dependencies, and adds that checkout's launcher to your user PATH.
+Restart the terminal after setup (or source the printed shell startup file) so
+the PATH change takes effect. Then `opensky` starts the desktop app from that
+checkout. Arguments still go to the Python CLI, for example `opensky doctor`
+or `opensky run "open example.com"`. On Windows, the current terminal must be
+reopened to pick up the updated user PATH.
+
+Setup does not replace or rewrite `~/.opensky` settings or credentials. It
+keeps the launcher and environment tied to this clone, wherever it is located.
+
+For manual installation instead, use:
 
 ```bash
 git clone https://github.com/Abhishek764/opensky.git
