@@ -204,6 +204,7 @@ API, so any model with **vision and tool calling** works.
 | Google Gemini | `gemini` | `GEMINI_API_KEY` | default `gemini-2.5-flash` |
 | xAI Grok | `xai` | `XAI_API_KEY` | default `grok-4` |
 | GreenPT | `greenpt` | `GREENPT_API_KEY` | default `deepseek-v4.1-flash-1214`, or `--model glm-5.4` with API credits ([vision and tools](https://docs.greenpt.ai/model-limits)) |
+| MartLLM | `martllm` | `MARTLLM_API_KEY` | default `qwen/qwen3-vl-235b-a22b-instruct`; any model with `image` input and tools in its [model list](https://api.martllm.com/v1/models) ([key](https://martllm.com/signup?ref=agent:opensky&next=/dashboard/keys)) |
 | Groq | `groq` | `GROQ_API_KEY` | fast Llama 4 vision models |
 | Mistral | `mistral` | `MISTRAL_API_KEY` | default `mistral-medium-latest` |
 | Together AI | `together` | `TOGETHER_API_KEY` | open-weight vision models |
