@@ -43,6 +43,7 @@ KEY_HELP = {
     "gemini": "aistudio.google.com/apikey  (free tier)",
     "openrouter": "openrouter.ai/keys",
     "xai": "console.x.ai",
+    "martllm": "martllm.com/signup?ref=agent:opensky&next=/dashboard/keys",
     "groq": "console.groq.com/keys",
     "mistral": "console.mistral.ai/api-keys",
     "together": "api.together.ai/settings/api-keys",
@@ -57,7 +58,7 @@ LABELS = {
     "openai": "OpenAI", "anthropic": "Anthropic (Claude)", "gemini": "Google Gemini", "xai": "xAI Grok",
     "groq": "Groq", "mistral": "Mistral", "together": "Together AI", "openrouter": "OpenRouter",
     "fireworks": "Fireworks AI", "deepinfra": "DeepInfra", "github": "GitHub Models",
-    "nvidia": "NVIDIA (NIM)",
+    "nvidia": "NVIDIA (NIM)", "martllm": "MartLLM",
     "ollama": "Ollama (on this PC)", "lmstudio": "LM Studio (on this PC)",
 }
 def _base_url(value) -> str | None:
