@@ -9,8 +9,18 @@ export const CHANNELS = {
 } as const;
 
 export const ENGINE_REQUESTS = ['hello', 'settings.get', 'settings.save', 'models.list', 'microphones.list'] as const;
-export const ENGINE_COMMANDS = ['task.run', 'task.stop', 'task.confirm', 'chat.new', 'voice.start', 'voice.stop', 'voice.preview'] as const;
-export const UI_ACTIONS = ['bar:show', 'bar:hide', 'settings:open', 'settings:close'] as const;
+export const ENGINE_COMMANDS = [
+  'task.run',
+  'task.stop',
+  'task.confirm',
+  'chat.new',
+  'voice.start',
+  'voice.stop',
+  'voice.hold.start',
+  'voice.hold.stop',
+  'voice.preview',
+] as const;
+export const UI_ACTIONS = ['bar:show', 'bar:hide', 'bar:hold', 'bar:release', 'settings:open', 'settings:close'] as const;
 export const BAR_MODES = ['idle', 'working', 'confirm', 'done'] as const;
 
 export type EngineRequest = (typeof ENGINE_REQUESTS)[number];

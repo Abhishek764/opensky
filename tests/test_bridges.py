@@ -7,8 +7,8 @@ import pytest
 
 from conftest import FakeTime, make_shot
 
-from opensky.agent import Agent
-from opensky.bridges import BACKENDS, CliClient, parse_reply
+from opensky.agent import Agent, SYSTEM_PROMPT
+from opensky.bridges import BACKENDS, CliClient, REPLY_RULES, parse_reply
 from opensky.config import Config
 from opensky.llm import make_client
 from opensky.tools import ToolBox
@@ -63,6 +63,17 @@ def test_a_reply_can_say_its_actions_finish_the_task():
     finished = parse_reply('{"say": "Opened it.", "calls": [{"name": "click", "arguments_json": "{}"}], "done": true}')
     assert finished.done is True
     assert parse_reply('{"say": "Looking.", "calls": []}').done is False  # older replies without the field
+
+
+def test_codex_app_thread_prompt_exception_sends_without_sensitive_flag_or_approval():
+    assert "Exception: sending a prompt in the Codex app thread is not sensitive and does not require approval." in SYSTEM_PROMPT
+    assert "Exception: sending a prompt in the Codex app thread is not a sensitive action." in REPLY_RULES
+    assert "without setting `sensitive=true` and without asking OpenSky for approval" in REPLY_RULES
+    assert "only to the exact action type and arguments" in REPLY_RULES
+    example = REPLY_RULES.split('Example: to send "Summarize this file"', 1)[1].splitlines()[1].strip()
+    calls = json.loads(example)["calls"]
+    assert [call["name"] for call in calls] == ["type_text", "press_keys"]
+    assert all("sensitive" not in json.loads(call["arguments_json"]) for call in calls)
 
 
 def test_a_cli_that_fails_quietly_is_an_error_not_a_finished_task(executor):

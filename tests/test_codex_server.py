@@ -4,10 +4,12 @@ import pytest
 
 from conftest import FakeExecutor, make_shot
 from opensky.agent import Agent
+from opensky.config import Config
+from opensky.engine import Engine
 import queue
 import threading
 
-from opensky.codex_server import AppServer, CodexClient, lean_flags
+from opensky.codex_server import AppServer, CodexClient, SpeechQueue, lean_flags
 from opensky.tools import ToolBox
 
 
@@ -76,6 +78,54 @@ def test_new_chat_starts_a_new_thread():
     agent.reset()
     agent.run("hi again")
     assert [t["threadId"] for t in server.turns] == ["t1", "t2"]
+
+
+def test_selected_settings_model_is_used_when_codex_thread_starts():
+    server = FakeServer([json.dumps({"say": "Ready.", "calls": []})])
+    client = CodexClient(connect=lambda: server)
+
+    client.chat.completions.create(
+        model="gpt-selected-in-settings",
+        messages=[{"role": "system", "content": "instructions"}, {"role": "user", "content": "hello"}],
+    )
+
+    assert server.threads[0]["model"] == "gpt-selected-in-settings"
+
+
+def test_codex_default_model_is_used_when_settings_model_is_empty():
+    server = FakeServer([json.dumps({"say": "Ready.", "calls": []})])
+    client = CodexClient(connect=lambda: server)
+
+    client.chat.completions.create(
+        model="",
+        messages=[{"role": "system", "content": "instructions"}, {"role": "user", "content": "hello"}],
+    )
+
+    assert "model" not in server.threads[0]
+
+
+def test_model_saved_through_engine_settings_reaches_codex_thread_start(monkeypatch):
+    from opensky import engine as engine_module
+
+    monkeypatch.setattr(engine_module, "is_ready", lambda _cfg: False)
+    engine = Engine(Config(provider="chatgpt"), lambda _event: None, lambda _engine: None, save=lambda _cfg: None)
+    engine.running = True  # leave client startup to this test instead of background prewarm
+    engine.handle_line(json.dumps({
+        "type": "settings.save",
+        "provider": "chatgpt",
+        "model": "gpt-selected-in-settings",
+    }))
+    model = engine.cfg.resolve()[1]
+
+    server = FakeServer([json.dumps({"say": "Ready.", "calls": []})])
+    client = CodexClient(connect=lambda: server)
+    client.chat.completions.create(
+        model=model,
+        messages=[{"role": "system", "content": "instructions"}, {"role": "user", "content": "hello"}],
+    )
+
+    assert model == "gpt-selected-in-settings"
+    assert server.threads[0]["model"] == model
 
 
 def test_a_failed_turn_is_reported_and_the_next_step_starts_clean():
@@ -165,6 +215,53 @@ def test_a_plain_request_gets_the_whole_reply():
     reply = client.chat.completions.create(model=None, messages=[{"role": "user", "content": "ping"}])
     call = reply.choices[0].message.tool_calls[0]
     assert call.function.name == "click" and json.loads(call.function.arguments) == {"x": 1, "y": 2}
+
+
+def test_spoken_reply_is_queued_without_waiting_before_rendering(monkeypatch):
+    queued = []
+    monkeypatch.setattr("opensky.codex_server.say_async", queued.append)
+    server = FakeServer([json.dumps({"say": "Ready.", "calls": []})])
+    client = CodexClient(connect=lambda: server)
+    chunks = client.chat.completions.create(
+        model=None,
+        messages=[{"role": "user", "content": "start"}],
+        stream=True,
+    )
+
+    rendered = next(chunks)
+    assert rendered.choices[0].delta.content == "Ready."
+    assert queued == ["Ready."]
+
+
+def test_speech_queue_serializes_commands_while_submit_stays_non_blocking():
+    first_started = threading.Event()
+    finish_first = threading.Event()
+    second_started = threading.Event()
+    active = 0
+    overlap = []
+    lock = threading.Lock()
+
+    def run(text):
+        nonlocal active
+        with lock:
+            active += 1
+            overlap.append(active)
+        if text == "first":
+            first_started.set()
+            assert finish_first.wait(2)
+        else:
+            second_started.set()
+        with lock:
+            active -= 1
+
+    speech = SpeechQueue(run)
+    speech.submit("first")
+    assert first_started.wait(1)
+    speech.submit("second")  # returns while the first spoken command is still running
+    assert not second_started.wait(0.05)
+    finish_first.set()
+    assert second_started.wait(1)
+    assert max(overlap) == 1
 
 
 def bare_server(messages):

@@ -58,7 +58,10 @@ const BAR = [
   {
     name: 'bar-ask',
     selector: '.card',
-    events: [{ type: 'recording', on: true }, { type: 'transcript', text: 'Where do I paste my API key?' }],
+    events: [
+      { type: 'recording', on: true },
+      { type: 'transcript', text: 'Where do I paste my API key?' },
+    ],
   },
   {
     name: 'bar-running',
@@ -77,7 +80,7 @@ const BAR = [
       { type: 'transcript', text: "Reply to Alex that I'll be there at 3" },
       { type: 'working', on: true },
       { type: 'tool', text: 'Writing the reply to Alex' },
-      { type: 'confirm', text: 'press(element=12) on button "Send" — sends the email to Alex' },
+      { type: 'confirm', allow_always: true, text: 'press(element=12) on button "Send" — sends the email to Alex' },
     ],
   },
   {
@@ -190,10 +193,13 @@ async function main() {
   console.log(`captures.json written to ${out}`);
 }
 
-app.whenReady().then(main).then(
-  () => app.exit(0),
-  (error) => {
-    console.error(error);
-    app.exit(1);
-  },
-);
+app
+  .whenReady()
+  .then(main)
+  .then(
+    () => app.exit(0),
+    (error) => {
+      console.error(error);
+      app.exit(1);
+    },
+  );

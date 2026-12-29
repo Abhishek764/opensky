@@ -188,7 +188,15 @@ function keyName(event: KeyboardEvent): string | null {
   if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
   if (/^Digit\d$/.test(code)) return code.slice(5);
   if (/^F\d{1,2}$/.test(code)) return `<${code.toLowerCase()}>`;
-  const named: Record<string, string> = { Space: '<space>', Enter: '<enter>', Tab: '<tab>', Backquote: '`', Slash: '/', Period: '.', Comma: ',' };
+  const named: Record<string, string> = {
+    Space: '<space>',
+    Enter: '<enter>',
+    Tab: '<tab>',
+    Backquote: '`',
+    Slash: '/',
+    Period: '.',
+    Comma: ',',
+  };
   return named[code] ?? null;
 }
 
@@ -244,7 +252,11 @@ async function save(): Promise<void> {
     })) as { ready: boolean };
     await load();
     say(
-      result.ready ? 'Saved. Press the hotkey and tell OpenSky what to do.' : selected.kind === 'plan' ? 'Saved. Install the tool and sign in, then it is ready.' : 'Saved, but this provider still needs a key.',
+      result.ready
+        ? 'Saved. Press the hotkey and tell OpenSky what to do.'
+        : selected.kind === 'plan'
+          ? 'Saved. Install the tool and sign in, then it is ready.'
+          : 'Saved, but this provider still needs a key.',
       result.ready ? 'ok' : 'error',
     );
   } catch (error) {

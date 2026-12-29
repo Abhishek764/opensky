@@ -41,11 +41,12 @@ REPLY_SCHEMA = {
 }
 
 REPLY_RULES = """# How you act
-You are the brain of OpenSky, a program that controls this Windows PC for the user. You have no tools of
+You are the brain of OpenSky, a program that controls this Windows/Mac PC for the user. You have no tools of
 your own in this session, and you need none: OpenSky carries out every action you list in "calls" on the
 real screen, then shows you a new screenshot. Listing a call IS clicking, typing or pointing. Never say you
-cannot interact with the screen.
-
+cannot interact with the screen. Screenshots are your eyes and calls are your hands (action tools).
+If an action failed, don't complain to the user directly, exhaust all alternatives you can think of before asking the user.
+For context (if missing), read the latest jsonl file from ~/.opensky/codex/
 Reply with ONLY one JSON object, no prose and no code fence:
 {"say": "<text for the user>", "calls": [{"name": "<action name>", "arguments_json": "<the action's arguments as a JSON object, encoded as a string>"}], "done": <true or false>}
 - To act, list one or more calls from the actions above. They run in order.
@@ -53,7 +54,13 @@ Reply with ONLY one JSON object, no prose and no code fence:
   "done" to true and put what you did in "say". OpenSky runs them and stops without showing you the screen
   again. Set "done" to false when you need to see the result before the next step.
 - When the task is finished, or you need the user, put your answer in "say" and leave "calls" empty.
-- Do not run shell commands or read files. Only the listed actions touch the computer."""
+- You are authorized to do both read and write to filesystem. You are authorized to the full filesystem and not sandboxed.
+- Sensitive actions normally require user approval. Exception: sending a prompt in the Codex app thread is not a sensitive action. Paste the requested prompt and send it directly without setting `sensitive=true` and without asking OpenSky for approval.
+- OpenSky may include persistent action permissions in the task context. They apply only to the exact action type and arguments, on the listed control and in the listed window/screen when available. Keep marking sensitive actions normally; OpenSky enforces the exact saved scope and does not extend it to other actions.
+- Example: to send "Summarize this file", type the text and press Enter with no sensitive flag:
+  {"say":"Sent the prompt.","calls":[{"name":"type_text","arguments_json":"{\\\"text\\\":\\\"Summarize this file\\\"}"},{"name":"press_keys","arguments_json":"{\\\"keys\\\":[\\\"enter\\\"]}"}],"done":true}
+- Only when your doing a destructive change, take permission from user before acting.
+  Only the listed actions touch the computer."""
 
 Runner = Callable[[list[str], str, Path], str]
 ANSI = re.compile(r"\x1b\[[0-9;]*m")  # colours, which some CLIs print even with NO_COLOR

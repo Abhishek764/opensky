@@ -79,7 +79,9 @@ h1 {
 
 .provider[aria-current='true'] {
   background: var(--card);
-  box-shadow: 0 1px 3px oklch(40% 0.05 230 / 0.12), inset 0 0 0 1px var(--rule);
+  box-shadow:
+    0 1px 3px oklch(40% 0.05 230 / 0.12),
+    inset 0 0 0 1px var(--rule);
   font-weight: 600;
 }
 
