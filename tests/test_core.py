@@ -141,6 +141,18 @@ def test_greenpt_uses_its_own_key_and_vision_model(monkeypatch):
     assert Config(provider="greenpt", model="glm-5.4").resolve()[1] == "glm-5.4"
 
 
+def test_atlascloud_uses_its_own_key_and_vision_model(monkeypatch):
+    monkeypatch.delenv("OPENSKY_API_KEY", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "other-provider")
+    monkeypatch.setenv("ATLASCLOUD_API_KEY", "test-key")
+    assert Config(provider="atlascloud").resolve() == (
+        "https://api.atlascloud.ai/v1",
+        "google/gemini-3.5-flash",
+        "test-key",
+    )
+    assert Config(provider="atlascloud", model="qwen/qwen3.5-flash").resolve()[1] == "qwen/qwen3.5-flash"
+
+
 def test_resolve_requires_model_when_preset_has_none(monkeypatch):
     monkeypatch.setitem(PRESETS, "bare", ("http://localhost:9999/v1", "", None))
     with pytest.raises(ValueError):
