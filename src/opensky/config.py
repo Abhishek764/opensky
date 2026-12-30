@@ -31,6 +31,7 @@ PRESETS: dict[str, tuple[str, str, str | None]] = {
     ),
     "xai": ("https://api.x.ai/v1", "grok-4", "XAI_API_KEY"),
     "greenpt": ("https://api.greenpt.ai/v1", "deepseek-v4.1-flash-1214", "GREENPT_API_KEY"),
+    "atlascloud": ("https://api.atlascloud.ai/v1", "google/gemini-3.5-flash", "ATLASCLOUD_API_KEY"),
     "groq": ("https://api.groq.com/openai/v1", "meta-llama/llama-4-scout-17b-16e-instruct", "GROQ_API_KEY"),
     "mistral": ("https://api.mistral.ai/v1", "mistral-medium-latest", "MISTRAL_API_KEY"),
     "together": ("https://api.together.xyz/v1", "Qwen/Qwen2.5-VL-72B-Instruct", "TOGETHER_API_KEY"),
