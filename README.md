@@ -204,6 +204,7 @@ API, so any model with **vision and tool calling** works.
 | Google Gemini | `gemini` | `GEMINI_API_KEY` | default `gemini-2.5-flash` |
 | xAI Grok | `xai` | `XAI_API_KEY` | default `grok-4` |
 | GreenPT | `greenpt` | `GREENPT_API_KEY` | default `deepseek-v4.1-flash-1214`, or `--model glm-5.4` with API credits ([vision and tools](https://docs.greenpt.ai/model-limits)) |
+| [AI API](https://aiapi.network) | `aiapi-network` | `AIAPI_NETWORK_API_KEY` | default `gpt-6.1-terra`; create a key at [aiapi.network/keys](https://aiapi.network/keys) |
 | Groq | `groq` | `GROQ_API_KEY` | fast Llama 4 vision models |
 | Mistral | `mistral` | `MISTRAL_API_KEY` | default `mistral-medium-latest` |
 | Together AI | `together` | `TOGETHER_API_KEY` | open-weight vision models |
